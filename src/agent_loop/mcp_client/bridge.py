@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 import time
@@ -55,11 +56,13 @@ class MCPToolBridge:
         *,
         server: MCPServer | None = None,
         stdio_params: StdioServerParameters | None = None,
+        tool_timeout_s: float = 30.0,
     ) -> None:
         if (server is None) == (stdio_params is None):
             raise ValueError("Provide exactly one of `server` or `stdio_params`.")
         self._server = server
         self._stdio_params = stdio_params
+        self.tool_timeout_s = tool_timeout_s
         self._stack: AsyncExitStack | None = None
         self._session: Client | ClientSession | None = None
         self.tools: dict[str, ToolDescriptor] = {}
@@ -125,8 +128,24 @@ class MCPToolBridge:
         assert self._session is not None, "MCPToolBridge must be entered as an async context manager."
         t0 = time.perf_counter()
         try:
-            res = await self._session.call_tool(name, arguments)
-        except Exception as exc:
+            res = await asyncio.wait_for(
+                self._session.call_tool(name, arguments),
+                timeout=self.tool_timeout_s,
+            )
+        except TimeoutError:
+            elapsed = (time.perf_counter() - t0) * 1000.0
+            msg = f"MCP_TOOL_TIMEOUT: '{name}' exceeded {self.tool_timeout_s}s timeout."
+            return MCPToolResult(
+                tool_name=name,
+                arguments=arguments,
+                ok=False,
+                is_retryable=True,
+                error_code="MCP_TOOL_TIMEOUT",
+                content_text=json.dumps({"error": True, "retryable": True, "error_code": "MCP_TOOL_TIMEOUT", "message": msg}),
+                parsed_json={"error": True, "retryable": True, "error_code": "MCP_TOOL_TIMEOUT", "message": msg},
+                latency_ms=round(elapsed, 2),
+            )
+        except (ConnectionError, BrokenPipeError, OSError) as exc:
             elapsed = (time.perf_counter() - t0) * 1000.0
             msg = f"MCP_TRANSPORT_ERROR: {exc}"
             return MCPToolResult(
@@ -135,8 +154,21 @@ class MCPToolBridge:
                 ok=False,
                 is_retryable=True,
                 error_code="MCP_TRANSPORT_ERROR",
-                content_text=json.dumps({"error": True, "retryable": True, "message": msg}),
-                parsed_json={"error": True, "retryable": True, "message": msg},
+                content_text=json.dumps({"error": True, "retryable": True, "error_code": "MCP_TRANSPORT_ERROR", "message": msg}),
+                parsed_json={"error": True, "retryable": True, "error_code": "MCP_TRANSPORT_ERROR", "message": msg},
+                latency_ms=round(elapsed, 2),
+            )
+        except Exception as exc:
+            elapsed = (time.perf_counter() - t0) * 1000.0
+            msg = f"MCP_PROTOCOL_ERROR: {exc}"
+            return MCPToolResult(
+                tool_name=name,
+                arguments=arguments,
+                ok=False,
+                is_retryable=False,
+                error_code="MCP_PROTOCOL_ERROR",
+                content_text=json.dumps({"error": True, "retryable": False, "error_code": "MCP_PROTOCOL_ERROR", "message": msg}),
+                parsed_json={"error": True, "retryable": False, "error_code": "MCP_PROTOCOL_ERROR", "message": msg},
                 latency_ms=round(elapsed, 2),
             )
 

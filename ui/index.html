@@ -3,22 +3,59 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>agent-loop-from-scratch — Trace & Benchmark Inspector</title>
+  <title>agent-loop-from-scratch — Interactive State-Machine &amp; Trace Inspector</title>
   <style>
     :root {
-      --bg: #0d1117;
-      --surface: #161b22;
-      --surface-2: #1f2630;
-      --border: #30363d;
-      --text: #e6edf3;
-      --muted: #8b949e;
-      --accent: #58a6ff;
-      --green: #3fb950;
-      --red: #f85149;
-      --amber: #d29922;
-      --purple: #bc8cff;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      --bg: #0b0f16;
+      --bg-subtle: #111722;
+      --surface: #141b27;
+      --surface-2: #1b2434;
+      --surface-3: #222d40;
+      --border: #283449;
+      --border-strong: #394965;
+      --text: #e8eef7;
+      --text-soft: #b8c4d8;
+      --muted: #8494ad;
+      --blue: #58a6ff;
+      --cyan: #22d3ee;
+      --purple: #a78bfa;
+      --indigo: #818cf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --pink: #f472b6;
+      --code-bg: #0a0e15;
+      --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+      --svg-bg: #0f1520;
+      --svg-node-bg: #172031;
+      --svg-edge: #374763;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    html[data-theme="light"] {
+      --bg: #f6f8fb;
+      --bg-subtle: #eef2f7;
+      --surface: #ffffff;
+      --surface-2: #f3f6fa;
+      --surface-3: #e8eef6;
+      --border: #d8e1ed;
+      --border-strong: #b8c6db;
+      --text: #0f172a;
+      --text-soft: #334155;
+      --muted: #64748b;
+      --blue: #2563eb;
+      --cyan: #0891b2;
+      --purple: #7c3aed;
+      --indigo: #4f46e5;
+      --green: #059669;
+      --amber: #d97706;
+      --red: #dc2626;
+      --pink: #db2777;
+      --code-bg: #f8fafc;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      --svg-bg: #f8fafd;
+      --svg-node-bg: #ffffff;
+      --svg-edge: #cbd5e1;
     }
     * { box-sizing: border-box; }
     body {
@@ -26,424 +63,2242 @@
       font-family: var(--sans);
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
     }
-    header {
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    button, select { font-family: inherit; }
+    :focus-visible {
+      outline: 2px solid var(--blue);
+      outline-offset: 2px;
+    }
+
+    /* Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
       border-bottom: 1px solid var(--border);
-      background: var(--surface);
-      padding: 18px 28px;
+      background: color-mix(in srgb, var(--surface) 92%, transparent);
+      backdrop-filter: blur(10px);
+    }
+    .topbar-inner {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 14px 24px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 12px;
     }
-    header h1 {
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .brand h1 {
       margin: 0;
-      font-size: 19px;
+      font-size: 18px;
       font-family: var(--mono);
       letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
-    header .sub {
+    .brand .sub {
       color: var(--muted);
-      font-size: 13px;
+      font-size: 12.5px;
     }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Pills & Buttons */
     .pill {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       padding: 3px 9px;
       border-radius: 999px;
-      font-size: 12px;
+      font-size: 11.5px;
       font-family: var(--mono);
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-soft);
+      white-space: nowrap;
+    }
+    .pill.pass { border-color: color-mix(in srgb, var(--green) 45%, transparent); color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+    .pill.fail { border-color: color-mix(in srgb, var(--red) 45%, transparent); color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+    .pill.warn { border-color: color-mix(in srgb, var(--amber) 45%, transparent); color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, transparent); }
+    .pill.blue { border-color: color-mix(in srgb, var(--blue) 45%, transparent); color: var(--blue); background: color-mix(in srgb, var(--blue) 12%, transparent); }
+    .pill.cyan { border-color: color-mix(in srgb, var(--cyan) 45%, transparent); color: var(--cyan); background: color-mix(in srgb, var(--cyan) 12%, transparent); }
+    .pill.purple { border-color: color-mix(in srgb, var(--purple) 45%, transparent); color: var(--purple); background: color-mix(in srgb, var(--purple) 12%, transparent); }
+    .pill.pink { border-color: color-mix(in srgb, var(--pink) 45%, transparent); color: var(--pink); background: color-mix(in srgb, var(--pink) 12%, transparent); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
     }
-    .pill.pass { border-color: rgba(63,185,80,.45); color: var(--green); background: rgba(63,185,80,.1); }
-    .pill.fail { border-color: rgba(248,81,73,.45); color: var(--red); background: rgba(248,81,73,.1); }
-    .pill.warn { border-color: rgba(210,153,34,.45); color: var(--amber); background: rgba(210,153,34,.1); }
-    .pill.purple { border-color: rgba(188,140,255,.45); color: var(--purple); background: rgba(188,140,255,.1); }
+    .btn:hover:not(:disabled) {
+      background: var(--surface-3);
+      border-color: var(--border-strong);
+    }
+    .btn:active:not(:disabled) { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn.primary {
+      background: color-mix(in srgb, var(--blue) 18%, var(--surface-2));
+      border-color: color-mix(in srgb, var(--blue) 55%, transparent);
+      color: var(--blue);
+    }
+    .btn.primary:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--blue) 26%, var(--surface-2));
+    }
+    .btn.active-chip {
+      background: color-mix(in srgb, var(--blue) 20%, var(--surface-2));
+      border-color: var(--blue);
+      color: var(--text);
+    }
+
     main {
-      max-width: 1360px;
+      max-width: 1400px;
       margin: 0 auto;
-      padding: 24px 28px 60px;
+      padding: 20px 24px 64px;
     }
+
+    /* Error banner */
+    .error-banner {
+      display: none;
+      margin-bottom: 16px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid color-mix(in srgb, var(--red) 50%, transparent);
+      background: color-mix(in srgb, var(--red) 12%, var(--surface));
+      color: var(--red);
+      font-size: 13px;
+    }
+    .error-banner.visible { display: block; }
+
+    /* Executive Brief */
+    .hero {
+      background: linear-gradient(135deg, color-mix(in srgb, var(--blue) 8%, var(--surface)), var(--surface) 58%, color-mix(in srgb, var(--purple) 7%, var(--surface)));
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 24px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow);
+    }
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .hero-eyebrow {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--blue);
+      margin-bottom: 5px;
+    }
+    .hero h2 {
+      margin: 0 0 6px;
+      font-size: 21px;
+      line-height: 1.28;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0;
+      color: var(--text-soft);
+      font-size: 13.5px;
+      max-width: 860px;
+    }
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    /* Methodological honesty callout */
+    .caveat-box {
+      margin-top: 14px;
+      border-radius: 10px;
+      border: 1px solid color-mix(in srgb, var(--amber) 38%, var(--border));
+      background: color-mix(in srgb, var(--amber) 7%, var(--surface-2));
+      padding: 10px 14px;
+      font-size: 12.5px;
+      color: var(--text-soft);
+    }
+    .caveat-box summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--amber);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .caveat-box summary::-webkit-details-marker { display: none; }
+    .caveat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid color-mix(in srgb, var(--amber) 24%, var(--border));
+    }
+    .caveat-item strong { color: var(--text); }
+
+    /* KPI Cards */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi-card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: var(--kpi-accent, var(--blue));
+      opacity: 0.85;
+    }
+    .kpi-label {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .kpi-value-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin-top: 6px;
+      flex-wrap: wrap;
+    }
+    .kpi-before {
+      font-family: var(--mono);
+      font-size: 14px;
+      color: var(--muted);
+      text-decoration: line-through;
+      text-decoration-color: color-mix(in srgb, var(--red) 60%, transparent);
+    }
+    .kpi-arrow { color: var(--muted); font-size: 14px; }
+    .kpi-value {
+      font-family: var(--mono);
+      font-size: 27px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      color: var(--kpi-accent, var(--text));
+    }
+    .kpi-sub {
+      margin-top: 5px;
+      font-size: 12px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    /* Navigation Tabs */
     .tabs {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       margin-bottom: 20px;
       border-bottom: 1px solid var(--border);
       padding-bottom: 10px;
+      flex-wrap: wrap;
     }
     .tab-btn {
       background: transparent;
       color: var(--muted);
       border: 1px solid transparent;
-      padding: 7px 14px;
-      border-radius: 6px;
+      padding: 8px 15px;
+      border-radius: 8px;
       cursor: pointer;
-      font-size: 14px;
-      font-weight: 500;
+      font-size: 13.5px;
+      font-weight: 600;
+      transition: all 0.15s ease;
     }
-    .tab-btn.active {
+    .tab-btn:hover { color: var(--text); background: var(--surface-2); }
+    .tab-btn[aria-selected="true"] {
       background: var(--surface-2);
       color: var(--text);
-      border-color: var(--border);
+      border-color: var(--border-strong);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
     }
-    .section { display: none; }
-    .section.active { display: block; }
-    .cards {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 14px;
-      margin-bottom: 22px;
-    }
-    .card {
+    .tabpanel { display: none; }
+    .tabpanel.active { display: block; }
+
+    /* Interactive Animated Flow Simulator Card */
+    .panel {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 16px;
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow);
     }
-    .card .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .card .value { font-size: 28px; font-weight: 700; margin-top: 6px; font-family: var(--mono); }
-    .card .delta { font-size: 12px; color: var(--muted); margin-top: 4px; font-family: var(--mono); }
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .panel-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .panel-desc {
+      margin: 3px 0 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .scenario-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+    .sim-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .svg-stage {
+      background: var(--svg-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      overflow-x: auto;
+    }
+    .svg-stage svg {
+      width: 100%;
+      min-width: 740px;
+      height: auto;
+      display: block;
+    }
+
+    /* SVG styles */
+    .edge-path {
+      fill: none;
+      stroke: var(--svg-edge);
+      stroke-width: 2.2;
+      transition: stroke 0.25s ease, stroke-width 0.25s ease, opacity 0.25s ease;
+    }
+    .edge-path.dashed { stroke-dasharray: 6 5; }
+    .edge-path.active {
+      stroke-width: 3.4;
+      filter: drop-shadow(0 0 6px currentColor);
+    }
+    .edge-path.active-flow {
+      stroke-dasharray: 8 6;
+      animation: dashFlow 0.7s linear infinite;
+    }
+    @keyframes dashFlow {
+      to { stroke-dashoffset: -28; }
+    }
+    .node-box {
+      fill: var(--svg-node-bg);
+      stroke: var(--border-strong);
+      stroke-width: 1.8;
+      rx: 12;
+      transition: stroke 0.2s ease, stroke-width 0.2s ease, filter 0.2s ease;
+    }
+    .node-group.active .node-box {
+      stroke-width: 3;
+      filter: drop-shadow(0 0 12px var(--node-glow, rgba(88, 166, 255, 0.55)));
+    }
+    .node-title {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      fill: var(--text);
+    }
+    .node-sub {
+      font-family: var(--sans);
+      font-size: 10.5px;
+      fill: var(--muted);
+    }
+    .edge-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      fill: var(--muted);
+    }
+    .packet-orb {
+      transition: fill 0.2s ease;
+      filter: drop-shadow(0 0 8px currentColor);
+    }
+    .pulse-ring {
+      fill: none;
+      stroke-width: 2;
+      opacity: 0;
+    }
+    .node-group.active .pulse-ring {
+      animation: nodePulse 1.3s ease-out infinite;
+    }
+    @keyframes nodePulse {
+      0% { opacity: 0.75; transform: scale(1); }
+      100% { opacity: 0; transform: scale(1.07); }
+    }
+
+    /* Telemetry Strip under SVG */
+    .telemetry-strip {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 860px) {
+      .telemetry-strip { grid-template-columns: 1fr; }
+    }
+    .telemetry-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .telemetry-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .telemetry-msg {
+      font-size: 13px;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+    .telemetry-payload {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-soft);
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 10px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .step-dots {
+      display: flex;
+      gap: 5px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .step-dot {
+      height: 6px;
+      flex: 1;
+      min-width: 18px;
+      border-radius: 999px;
+      background: var(--border);
+      cursor: pointer;
+      border: none;
+      padding: 0;
+      transition: background 0.2s ease;
+    }
+    .step-dot.done { background: color-mix(in srgb, var(--blue) 55%, transparent); }
+    .step-dot.current { background: var(--blue); }
+    .step-dot.fault { background: var(--amber); }
+    .step-dot.danger { background: var(--red); }
+
+    /* Comparison Bars */
+    .bars-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 12px;
+    }
+    .bar-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .bar-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .bar-row {
+      display: grid;
+      grid-template-columns: 74px 1fr 48px;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      margin-bottom: 5px;
+    }
+    .bar-track {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--surface-3);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0;
+      border-radius: 999px;
+      transition: width 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .bar-fill.base { background: var(--muted); }
+    .bar-fill.scratch { background: var(--green); }
+
+    /* Tables */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+    }
     table {
       width: 100%;
       border-collapse: collapse;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow: hidden;
       font-size: 13px;
+      min-width: 640px;
     }
     th, td {
       padding: 10px 12px;
       border-bottom: 1px solid var(--border);
       text-align: left;
+      vertical-align: middle;
     }
     th {
       background: var(--surface-2);
       color: var(--muted);
       font-weight: 600;
-      font-size: 12px;
+      font-size: 11.5px;
       text-transform: uppercase;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
     }
     tr:last-child td { border-bottom: none; }
-    tr.clickable:hover { background: rgba(88, 166, 255, 0.08); cursor: pointer; }
-    tr.selected { background: rgba(88, 166, 255, 0.14); }
-    .split {
+    tr.clickable { cursor: pointer; transition: background 0.12s ease; }
+    tr.clickable:hover, tr.clickable:focus-visible {
+      background: color-mix(in srgb, var(--blue) 10%, transparent);
+    }
+    tr.selected {
+      background: color-mix(in srgb, var(--blue) 16%, transparent);
+    }
+    .num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+    .mono { font-family: var(--mono); }
+    .good { color: var(--green); font-weight: 600; }
+    .neutral, .muted { color: var(--muted); }
+    .tradeoff { color: var(--amber); }
+    @media (prefers-reduced-motion: reduce) {
+      .edge-path.active-flow, .node-group.active .pulse-ring { animation: none !important; }
+      .bar-fill, .btn { transition: none !important; }
+    }
+
+    /* Side-by-Side Trace Inspector */
+    .trace-layout {
       display: grid;
-      grid-template-columns: 440px 1fr;
-      gap: 18px;
+      grid-template-columns: 310px 1fr;
+      gap: 16px;
       align-items: start;
     }
-    @media (max-width: 980px) { .split { grid-template-columns: 1fr; } }
-    .filters {
+    @media (max-width: 1020px) {
+      .trace-layout { grid-template-columns: 1fr; }
+    }
+    .task-rail {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .rail-filters {
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-2);
       display: flex;
-      gap: 8px;
       flex-wrap: wrap;
-      margin-bottom: 12px;
+      gap: 5px;
     }
-    select, button.ctrl {
-      background: var(--surface-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 6px 10px;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .trace-list {
-      max-height: 720px;
+    .rail-list {
+      max-height: 760px;
       overflow-y: auto;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: var(--surface);
     }
-    .trace-detail {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 18px;
-      min-height: 460px;
-    }
-    .event-row {
-      border-left: 3px solid var(--border);
-      padding: 8px 12px;
-      margin: 8px 0;
-      background: var(--surface-2);
-      border-radius: 0 6px 6px 0;
-      font-size: 13px;
-    }
-    .event-row.state-PLAN { border-left-color: var(--accent); }
-    .event-row.state-VALIDATE { border-left-color: var(--amber); }
-    .event-row.state-TOOL_CALL { border-left-color: var(--purple); }
-    .event-row.state-OBSERVE { border-left-color: #79c0ff; }
-    .event-row.state-REPAIR { border-left-color: var(--amber); }
-    .event-row.state-FINALIZE { border-left-color: var(--green); }
-    .event-row.state-FAILED, .event-row.state-HALTED { border-left-color: var(--red); }
-    .event-head {
+    .rail-item {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      padding: 9px 12px;
+      color: var(--text);
+      cursor: pointer;
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      transition: background 0.12s ease;
+    }
+    .rail-item:last-child { border-bottom: none; }
+    .rail-item:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+    .rail-item.active {
+      background: color-mix(in srgb, var(--blue) 15%, transparent);
+      box-shadow: inset 3px 0 0 var(--blue);
+    }
+    .rail-id { font-family: var(--mono); font-weight: 700; font-size: 13px; }
+    .rail-cat { font-size: 11px; color: var(--muted); }
+    .rail-badges { display: flex; gap: 4px; flex-shrink: 0; }
+    .mini-dot {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+    .mini-dot.p { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+    .mini-dot.f { background: color-mix(in srgb, var(--red) 16%, transparent); color: var(--red); }
+
+    /* Side-by-side detail */
+    .compare-header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    .compare-head-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .compare-note {
+      margin-top: 8px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-soft);
+    }
+    .stepper-bar {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .sbs-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .sbs-grid { grid-template-columns: 1fr; }
+    }
+    .run-col {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .run-col.baseline { border-top: 3px solid var(--muted); }
+    .run-col.scratch { border-top: 3px solid var(--green); }
+    .run-col-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .state-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      margin: 8px 0 10px;
+      padding: 8px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .strip-chip {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .strip-chip.s-PLAN { border-color: var(--blue); color: var(--blue); }
+    .strip-chip.s-VALIDATE { border-color: var(--cyan); color: var(--cyan); }
+    .strip-chip.s-TOOL_CALL { border-color: var(--purple); color: var(--purple); }
+    .strip-chip.s-OBSERVE { border-color: var(--indigo); color: var(--indigo); }
+    .strip-chip.s-REPAIR { border-color: var(--pink); color: var(--pink); }
+    .strip-chip.s-FINALIZE { border-color: var(--green); color: var(--green); }
+    .strip-chip.s-FAILED, .strip-chip.s-HALTED { border-color: var(--red); color: var(--red); }
+    .strip-arrow { color: var(--muted); font-size: 10px; }
+
+    .mini-metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    .mini-metric-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 8px;
+    }
+    .mini-bar {
+      height: 5px;
+      background: var(--surface-3);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    .mini-bar > span { display: block; height: 100%; border-radius: 999px; }
+
+    .step-group {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      margin-bottom: 9px;
+      overflow: hidden;
+      background: var(--surface-2);
+    }
+    .step-group.dimmed { opacity: 0.35; }
+    .step-group.highlighted { border-color: var(--blue); box-shadow: 0 0 0 1px color-mix(in srgb, var(--blue) 45%, transparent); }
+    .step-group-head {
+      padding: 7px 10px;
+      background: var(--surface-3);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .event-card {
+      border-top: 1px solid var(--border);
+      border-left: 3px solid var(--border);
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+    .event-card.s-PLAN { border-left-color: var(--blue); }
+    .event-card.s-VALIDATE { border-left-color: var(--cyan); }
+    .event-card.s-TOOL_CALL { border-left-color: var(--purple); }
+    .event-card.s-OBSERVE { border-left-color: var(--indigo); }
+    .event-card.s-REPAIR { border-left-color: var(--pink); }
+    .event-card.s-FINALIZE { border-left-color: var(--green); }
+    .event-card.s-FAILED, .event-card.s-HALTED { border-left-color: var(--red); }
+    .event-card summary {
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
       gap: 8px;
       font-family: var(--mono);
+      font-size: 11.5px;
+      list-style: none;
+    }
+    .event-card summary::-webkit-details-marker { display: none; }
+    .event-summary-txt {
+      margin-top: 4px;
+      color: var(--text-soft);
       font-size: 12px;
-      margin-bottom: 4px;
     }
     pre {
-      margin: 6px 0 0;
+      margin: 7px 0 0;
       padding: 8px 10px;
-      background: #0b0f14;
+      background: var(--code-bg);
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 7px;
       overflow-x: auto;
       font-family: var(--mono);
-      font-size: 12px;
-      color: #c9d1d9;
+      font-size: 11.5px;
+      color: var(--text-soft);
       white-space: pre-wrap;
       word-break: break-word;
     }
-    .arch-wrap {
+    .report-details {
+      margin-top: 10px;
+      border: 1px solid color-mix(in srgb, var(--green) 40%, var(--border));
+      border-radius: 9px;
+      padding: 8px 10px;
+      background: color-mix(in srgb, var(--green) 6%, var(--surface-2));
+    }
+    .report-details summary {
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--green);
+    }
+
+    /* Architecture Tab */
+    .arch-card {
       background: #ffffff;
-      border-radius: 8px;
-      padding: 16px;
       border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
       overflow-x: auto;
     }
-    .arch-wrap img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+    .arch-card img {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+    .filter-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>agent-loop-from-scratch</h1>
-      <div class="sub">Zero LangChain · Explicit State Machine (PLAN → VALIDATE → TOOL_CALL → OBSERVE → REPAIR → FINALIZE) · Real FastMCP / MCPServer Tools</div>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1>agent-loop-from-scratch</h1>
+        <div class="sub">Explicit Python Phase Loop · Official MCP SDK (JSON-RPC 2.0) · Zero Agent Frameworks</div>
+      </div>
+      <div class="topbar-right">
+        <span id="meta-model" class="pill blue">Loading…</span>
+        <span id="meta-score" class="pill pass">30 Tasks</span>
+        <button class="btn" id="btn-live-demo" style="display:none;" title="Runs POST /api/runs on local FastAPI server">Run Local FastAPI Demo</button>
+        <button class="btn" id="btn-theme" aria-label="Toggle light or dark theme">Light Mode</button>
+      </div>
     </div>
-    <div id="meta-badges"></div>
   </header>
 
   <main>
-    <div class="tabs">
-      <button class="tab-btn active" data-tab="benchmark">Live Benchmark Results</button>
-      <button class="tab-btn" data-tab="traces">Step-by-Step Trace Inspector</button>
-      <button class="tab-btn" data-tab="architecture">Architecture Diagram</button>
-    </div>
+    <div id="error-banner" class="error-banner" role="alert"></div>
 
-    <section id="tab-benchmark" class="section active">
-      <div class="cards" id="kpi-cards"></div>
-      <h3 style="margin: 18px 0 10px; font-size: 15px;">Baseline vs. Scratch MCP Agent Loop (30 Live Tasks)</h3>
-      <table id="summary-table"></table>
-      <h3 style="margin: 24px 0 10px; font-size: 15px;">Per-Task Outcomes (click any row to inspect traces)</h3>
-      <table id="tasks-table"></table>
-    </section>
-
-    <section id="tab-traces" class="section">
-      <div class="filters">
-        <select id="filter-mode">
-          <option value="">All Modes</option>
-          <option value="scratch_mcp">Scratch MCP Loop</option>
-          <option value="baseline">Baseline (Unguarded)</option>
-        </select>
-        <select id="filter-status">
-          <option value="">All Statuses</option>
-          <option value="pass">PASS only</option>
-          <option value="fail">FAIL only</option>
-        </select>
-        <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);">
-          <input type="checkbox" id="filter-fault" /> Fault-injected tasks only (F01–F05)
-        </label>
-        <button class="ctrl" id="btn-demo-run">Run Live Offline Demo Trace (2x Transient Fault)</button>
-      </div>
-      <div class="split">
-        <div class="trace-list">
-          <table id="trace-list-table"></table>
+    <!-- 20-Second Executive Brief -->
+    <section class="hero" aria-label="Executive Brief">
+      <div class="hero-top">
+        <div>
+          <div class="hero-eyebrow">20-Second Executive Brief</div>
+          <h2>Explicit, inspectable agentic control loop over raw HTTP &amp; real MCP — zero LangChain or LangGraph</h2>
+          <p>
+            Replaces opaque framework callbacks with an explicit Python phase loop
+            (<code>PLAN → VALIDATE → TOOL_CALL → OBSERVE → [REPAIR] → FINALIZE</code>)
+            talking directly to <code>Qwen/Qwen2.5-72B-Instruct</code> via <code>httpx</code> and 6 SQLite-backed tools over the official
+            <code>mcp</code> Python SDK. Recorded live across 30 operations tasks (25 normal + 5 fault-injected) vs. an unguarded baseline.
+          </p>
         </div>
-        <div class="trace-detail" id="trace-detail">
-          <div style="color:var(--muted);">Select a recorded trace on the left to inspect its full state-machine transcript, retries, cycle detections, and Pydantic FinalReport.</div>
+        <div class="hero-meta" id="hero-meta-pills">
+          <span class="pill">n = 30 live tasks</span>
+          <span class="pill">2026-12-09</span>
+          <span class="pill">Static CloudFront Ready</span>
         </div>
       </div>
+
+      <details class="caveat-box">
+        <summary>
+          <span>Methodological Honesty &amp; Attribution Caveats (read before interpreting 76.7% → 100.0%)</span>
+          <span class="mono" style="font-size:11px;">expand / collapse ▾</span>
+        </summary>
+        <div class="caveat-grid">
+          <div class="caveat-item">
+            <strong>1. Prompt confound on T02/T09/T23/F05:</strong> Scratch uses a structured 6-rule system prompt with a worked JSON example; Baseline uses a 1-sentence prompt. Zero guards fired on those 4 tasks—so normal-task gains (88%→100%) cannot be credited to runtime guards alone.
+          </div>
+          <div class="caveat-item">
+            <strong>2. Synthetic fault recovery (F01–F04):</strong> All live guard activations (<code>4</code> tool retries, <code>1</code> arg guard, <code>1</code> cycle warning) came from synthetic faults. Baseline intentionally hard-aborts on retryable 503s (<code>F01–F02</code>) and <code>json.loads</code> crashes (<code>F03</code>).
+          </div>
+          <div class="caveat-item">
+            <strong>3. Live vs. unit-tested guards:</strong> <code>REPAIR</code> (<code>schema_repairs=0</code>), hard cycle halt (<code>0</code>), forced finalize (max 4/10 steps), and LLM 429 retries (<code>0</code>) did not trigger live; they are verified offline in <code>pytest</code>.
+          </div>
+          <div class="caveat-item">
+            <strong>4. Single run (n=1) &amp; cost framing:</strong> Latency deltas (<code>-989ms</code> p50) are router variance, not a speedup. Scratch used +23.7% more total tokens (3 baseline 1-step aborts lowered baseline totals), while cost per <em>completed</em> task is $0.002329 vs. $0.002460.
+          </div>
+        </div>
+      </details>
     </section>
 
-    <section id="tab-architecture" class="section">
-      <div class="arch-wrap">
-        <img src="/api/architecture.svg" alt="Agent Loop From Scratch Architecture Diagram" />
+    <!-- Animated KPI Cards -->
+    <section class="kpi-grid" aria-label="Headline Benchmark KPIs" id="kpi-grid">
+      <div class="kpi-card" style="--kpi-accent: var(--green);">
+        <div class="kpi-label">Task Completion Rate (30 Tasks)</div>
+        <div class="kpi-value-row">
+          <span class="kpi-before" id="kpi-base-comp">76.7%</span>
+          <span class="kpi-arrow">→</span>
+          <span class="kpi-value" id="kpi-scratch-comp">0.0%</span>
+        </div>
+        <div class="kpi-sub" id="kpi-sub-comp">23/30 → 30/30 (+23.3 pp) · Normal 88%→100%</div>
+      </div>
+      <div class="kpi-card" style="--kpi-accent: var(--purple);">
+        <div class="kpi-label">Fault-Injected Recovery (F01–F05)</div>
+        <div class="kpi-value-row">
+          <span class="kpi-before" id="kpi-base-fault">20.0%</span>
+          <span class="kpi-arrow">→</span>
+          <span class="kpi-value" id="kpi-scratch-fault">0.0%</span>
+        </div>
+        <div class="kpi-sub" id="kpi-sub-fault">1/5 → 5/5 · 4 retries · 1 arg guard · 1 cycle warn</div>
+      </div>
+      <div class="kpi-card" style="--kpi-accent: var(--blue);">
+        <div class="kpi-label">Pydantic v2 Structured Validity</div>
+        <div class="kpi-value-row">
+          <span class="kpi-before" id="kpi-base-pyd">86.7%</span>
+          <span class="kpi-arrow">→</span>
+          <span class="kpi-value" id="kpi-scratch-pyd">0.0%</span>
+        </div>
+        <div class="kpi-sub" id="kpi-sub-pyd">26/30 → 30/30 · 3 aborts + T02 · 0 live repairs</div>
+      </div>
+      <div class="kpi-card" style="--kpi-accent: var(--cyan);">
+        <div class="kpi-label">Agent Framework Dependencies</div>
+        <div class="kpi-value-row">
+          <span class="kpi-value" id="kpi-deps">0</span>
+          <span class="pill cyan">httpx + mcp + pydantic</span>
+        </div>
+        <div class="kpi-sub" id="kpi-sub-cost">No LangChain/LangGraph · $0.002329 / completed</div>
+      </div>
+    </section>
+
+    <!-- ARIA Tab Navigation -->
+    <nav class="tabs" role="tablist" aria-label="Inspector Views">
+      <button class="tab-btn" role="tab" id="tab-btn-overview" aria-selected="true" aria-controls="panel-overview" data-tab="overview">
+        1. Watch the Loop &amp; Benchmark
+      </button>
+      <button class="tab-btn" role="tab" id="tab-btn-traces" aria-selected="false" aria-controls="panel-traces" data-tab="traces">
+        2. Side-by-Side Real Trace Stepper (30 Tasks)
+      </button>
+      <button class="tab-btn" role="tab" id="tab-btn-architecture" aria-selected="false" aria-controls="panel-architecture" data-tab="architecture">
+        3. Architecture Diagram (Excalidraw SVG)
+      </button>
+    </nav>
+
+    <!-- TAB 1: Interactive Animated Flow + Benchmark -->
+    <section id="panel-overview" class="tabpanel active" role="tabpanel" aria-labelledby="tab-btn-overview">
+      <!-- Bespoke Interactive Animated SVG State-Machine Flow -->
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">Watch the Loop Run — Interactive State-Machine Simulator</h3>
+            <p class="panel-desc">
+              Curated walkthroughs using exact latencies, token counts, and event sequences from <code>bench/results/live_traces.jsonl</code> (illustrative payload snippets; click <em>Inspect Full Trace →</em> for raw JSONL).
+            </p>
+          </div>
+          <div class="sim-controls">
+            <button class="btn primary" id="sim-play">Pause</button>
+            <button class="btn" id="sim-prev" title="Previous frame">◀ Step</button>
+            <button class="btn" id="sim-next" title="Next frame">Step ▶</button>
+            <button class="btn" id="sim-reset" title="Restart scenario">↺ Reset</button>
+            <button class="btn" id="sim-speed" title="Toggle animation speed">1.0×</button>
+            <button class="btn" id="sim-open-trace" title="Jump to real side-by-side trace">Inspect Full Trace →</button>
+          </div>
+        </div>
+
+        <div class="scenario-bar" id="scenario-bar" role="group" aria-label="Simulation Scenarios">
+          <button class="btn active-chip" data-scenario="T06">T06 · Normal Multi-Tool Task</button>
+          <button class="btn" data-scenario="F01">F01 · Transient 503 Retry</button>
+          <button class="btn" data-scenario="F03">F03 · Truncated JSON Arg Repair</button>
+          <button class="btn" data-scenario="F04">F04 · Cycle-Detector Loop Guard</button>
+        </div>
+
+        <div class="svg-stage">
+          <svg id="loop-svg" viewBox="0 0 1060 350" role="img" aria-label="Animated agent loop state machine diagram">
+            <defs>
+              <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-edge)" />
+              </marker>
+              <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--blue)" />
+              </marker>
+              <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
+              </marker>
+              <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--red)" />
+              </marker>
+              <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--green)" />
+              </marker>
+              <marker id="arrow-pink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--pink)" />
+              </marker>
+            </defs>
+
+            <!-- Main rail edges -->
+            <path id="edge-plan-validate" class="edge-path" d="M 192 92 L 246 92" marker-end="url(#arrow-muted)" />
+            <path id="edge-validate-tool" class="edge-path" d="M 418 92 L 472 92" marker-end="url(#arrow-muted)" />
+            <path id="edge-tool-observe" class="edge-path" d="M 644 92 L 698 92" marker-end="url(#arrow-muted)" />
+            <!-- Observe back to Plan (upper loop arc) -->
+            <path id="edge-observe-plan" class="edge-path" d="M 774 56 C 774 14, 114 14, 114 56" marker-end="url(#arrow-muted)" />
+            <text x="444" y="21" text-anchor="middle" class="edge-label">next step (append tool observation → PLAN)</text>
+
+            <!-- Plan direct to Finalize (final text valid) -->
+            <path id="edge-plan-finalize" class="edge-path" d="M 148 128 C 210 184, 830 184, 926 128" marker-end="url(#arrow-muted)" />
+            <text x="536" y="164" text-anchor="middle" class="edge-label">final text → validate_final_report() (Pydantic v2)</text>
+
+            <!-- Guard branch 1: VALIDATE -> ARG/CYCLE GUARD -> OBSERVE -->
+            <path id="edge-validate-guard" class="edge-path dashed" d="M 332 128 L 332 232" marker-end="url(#arrow-muted)" />
+            <path id="edge-guard-plan" class="edge-path dashed" d="M 244 268 C 142 268, 96 220, 96 128" marker-end="url(#arrow-muted)" />
+            <text x="150" y="256" text-anchor="middle" class="edge-label">error obs → LLM self-repairs / escalates</text>
+
+            <!-- Guard branch 2: TOOL_CALL -> RETRY BACKOFF -> TOOL_CALL -->
+            <path id="edge-tool-retry" class="edge-path dashed" d="M 558 128 L 558 232" marker-end="url(#arrow-muted)" />
+            <path id="edge-retry-tool" class="edge-path dashed" d="M 622 232 C 646 190, 646 164, 618 128" marker-end="url(#arrow-muted)" />
+            <text x="688" y="204" text-anchor="middle" class="edge-label">backoff 0.15s / 0.30s</text>
+
+            <!-- Guard branch 3: FINALIZE validation fail -> REPAIR (unit-tested) -> FINALIZE -->
+            <path id="edge-finalize-repair" class="edge-path dashed" d="M 944 128 L 882 232" marker-end="url(#arrow-muted)" />
+            <path id="edge-repair-finalize" class="edge-path dashed" d="M 950 232 L 976 128" marker-end="url(#arrow-muted)" />
+
+            <!-- NODES -->
+            <g id="node-PLAN" class="node-group" style="--node-glow: rgba(88,166,255,0.55);">
+              <rect class="pulse-ring" x="26" y="56" width="166" height="72" rx="12" stroke="var(--blue)" style="transform-origin: 109px 92px;" />
+              <rect class="node-box" x="26" y="56" width="166" height="72" />
+              <rect x="26" y="56" width="166" height="6" rx="3" fill="var(--blue)" />
+              <text x="109" y="84" text-anchor="middle" class="node-title">PLAN</text>
+              <text x="109" y="102" text-anchor="middle" class="node-sub">Qwen-2.5-72B (httpx)</text>
+              <text x="109" y="117" text-anchor="middle" class="node-sub">max_steps=10 · tool_choice</text>
+            </g>
+
+            <g id="node-VALIDATE" class="node-group" style="--node-glow: rgba(34,211,238,0.55);">
+              <rect class="pulse-ring" x="248" y="56" width="170" height="72" rx="12" stroke="var(--cyan)" style="transform-origin: 333px 92px;" />
+              <rect class="node-box" x="248" y="56" width="170" height="72" />
+              <rect x="248" y="56" width="170" height="6" rx="3" fill="var(--cyan)" />
+              <text x="333" y="84" text-anchor="middle" class="node-title">VALIDATE</text>
+              <text x="333" y="102" text-anchor="middle" class="node-sub">JSON Schema + Coercion</text>
+              <text x="333" y="117" text-anchor="middle" class="node-sub">SHA-256 Cycle Check</text>
+            </g>
+
+            <g id="node-TOOL_CALL" class="node-group" style="--node-glow: rgba(167,139,250,0.55);">
+              <rect class="pulse-ring" x="474" y="56" width="170" height="72" rx="12" stroke="var(--purple)" style="transform-origin: 559px 92px;" />
+              <rect class="node-box" x="474" y="56" width="170" height="72" />
+              <rect x="474" y="56" width="170" height="6" rx="3" fill="var(--purple)" />
+              <text x="559" y="84" text-anchor="middle" class="node-title">TOOL_CALL</text>
+              <text x="559" y="102" text-anchor="middle" class="node-sub">MCP JSON-RPC 2.0</text>
+              <text x="559" y="117" text-anchor="middle" class="node-sub">6 SQLite Ops Tools</text>
+            </g>
+
+            <g id="node-OBSERVE" class="node-group" style="--node-glow: rgba(129,140,248,0.55);">
+              <rect class="pulse-ring" x="700" y="56" width="150" height="72" rx="12" stroke="var(--indigo)" style="transform-origin: 775px 92px;" />
+              <rect class="node-box" x="700" y="56" width="150" height="72" />
+              <rect x="700" y="56" width="150" height="6" rx="3" fill="var(--indigo)" />
+              <text x="775" y="84" text-anchor="middle" class="node-title">OBSERVE</text>
+              <text x="775" y="102" text-anchor="middle" class="node-sub">Append Tool Result</text>
+              <text x="775" y="117" text-anchor="middle" class="node-sub">+ TranscriptLedger</text>
+            </g>
+
+            <g id="node-FINALIZE" class="node-group" style="--node-glow: rgba(52,211,153,0.55);">
+              <rect class="pulse-ring" x="890" y="56" width="146" height="72" rx="12" stroke="var(--green)" style="transform-origin: 963px 92px;" />
+              <rect class="node-box" x="890" y="56" width="146" height="72" />
+              <rect x="890" y="56" width="146" height="6" rx="3" fill="var(--green)" />
+              <text x="963" y="84" text-anchor="middle" class="node-title">FINALIZE</text>
+              <text x="963" y="102" text-anchor="middle" class="node-sub">Pydantic v2 Strict</text>
+              <text x="963" y="117" text-anchor="middle" class="node-sub">extra="forbid" PASS</text>
+            </g>
+
+            <!-- Guard Branch Nodes -->
+            <g id="node-GUARD" class="node-group" style="--node-glow: rgba(248,113,113,0.6);">
+              <rect class="pulse-ring" x="246" y="234" width="182" height="72" rx="12" stroke="var(--red)" style="transform-origin: 337px 270px;" />
+              <rect class="node-box" x="246" y="234" width="182" height="72" />
+              <rect x="246" y="234" width="182" height="6" rx="3" fill="var(--red)" />
+              <text x="337" y="262" text-anchor="middle" class="node-title">ARG / CYCLE GUARD</text>
+              <text x="337" y="280" text-anchor="middle" class="node-sub">INVALID_TOOL_ARGS (F03)</text>
+              <text x="337" y="295" text-anchor="middle" class="node-sub">CYCLE_WARNING (F04)</text>
+            </g>
+
+            <g id="node-RETRY" class="node-group" style="--node-glow: rgba(251,191,36,0.6);">
+              <rect class="pulse-ring" x="476" y="234" width="176" height="72" rx="12" stroke="var(--amber)" style="transform-origin: 564px 270px;" />
+              <rect class="node-box" x="476" y="234" width="176" height="72" />
+              <rect x="476" y="234" width="176" height="6" rx="3" fill="var(--amber)" />
+              <text x="564" y="262" text-anchor="middle" class="node-title">RETRY BACKOFF</text>
+              <text x="564" y="280" text-anchor="middle" class="node-sub">TRANSIENT_503 (F01/F02)</text>
+              <text x="564" y="295" text-anchor="middle" class="node-sub">read-only · max 2× + jitter</text>
+            </g>
+
+            <g id="node-REPAIR" class="node-group" style="--node-glow: rgba(244,114,182,0.55);">
+              <rect class="pulse-ring" x="802" y="234" width="188" height="72" rx="12" stroke="var(--pink)" style="transform-origin: 896px 270px;" />
+              <rect class="node-box" x="802" y="234" width="188" height="72" />
+              <rect x="802" y="234" width="188" height="6" rx="3" fill="var(--pink)" />
+              <text x="896" y="262" text-anchor="middle" class="node-title">SCHEMA REPAIR</text>
+              <text x="896" y="280" text-anchor="middle" class="node-sub">1–2× tool_choice="none"</text>
+              <text x="896" y="295" text-anchor="middle" class="node-sub">0× live · verified in pytest</text>
+            </g>
+
+            <!-- Animated Traveling Packet -->
+            <circle id="packet-orb" class="packet-orb" cx="109" cy="92" r="8" fill="var(--blue)" />
+          </svg>
+        </div>
+
+        <div class="step-dots" id="sim-dots" aria-label="Scenario timeline steps"></div>
+
+        <div class="telemetry-strip">
+          <div class="telemetry-box" aria-live="polite">
+            <div class="telemetry-head">
+              <span id="sim-step-badge" class="pill blue">Step 1/1</span>
+              <span id="sim-latency" class="muted mono">0 ms</span>
+            </div>
+            <div class="telemetry-msg" id="sim-desc">Loading scenario…</div>
+            <div class="telemetry-payload" id="sim-payload"></div>
+          </div>
+          <div class="telemetry-box">
+            <div class="telemetry-head">
+              <span class="mono" style="color:var(--muted);">SAME TASK ON BASELINE (UNGUARDED)</span>
+              <span id="sim-base-pill" class="pill">—</span>
+            </div>
+            <div class="telemetry-msg" id="sim-base-desc"></div>
+            <div class="telemetry-payload" id="sim-base-detail"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Category Completion Comparison Bars -->
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">Completion Rate by Category (Animated Comparison)</h3>
+            <p class="panel-desc">5 tasks per category (30 total). Normal-task gains reflect the combined Scratch stack (loop + structured prompt); fault recovery reflects active runtime guards on F01–F03.</p>
+          </div>
+        </div>
+        <div class="bars-grid" id="category-bars"></div>
+      </div>
+
+      <!-- Full Metrics Table -->
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">Baseline vs. Scratch MCP Loop — Full Recorded Metrics</h3>
+            <p class="panel-desc">Loaded dynamically from <code>./data/results.json</code>. Green highlights genuine improvements; neutral/amber marks router variance or higher token usage.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="summary-table"></table>
+        </div>
+      </div>
+
+      <!-- Per-Task Outcomes Matrix -->
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">All 30 Recorded Tasks — Click Any Row for Side-by-Side Trace Comparison</h3>
+            <p class="panel-desc">Keyboard accessible (Tab + Enter). Deep-links directly to <code>#tab=traces&amp;task=…</code>.</p>
+          </div>
+          <div class="filter-chips" id="task-table-filters">
+            <button class="btn active-chip" data-tfilter="all">All (30)</button>
+            <button class="btn" data-tfilter="base_fail">Baseline Failures (7)</button>
+            <button class="btn" data-tfilter="fault">Fault-Injected (5)</button>
+            <button class="btn" data-tfilter="guards">Guards Fired (4)</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="tasks-table"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Side-by-Side Real Trace Stepper -->
+    <section id="panel-traces" class="tabpanel" role="tabpanel" aria-labelledby="tab-btn-traces">
+      <div class="trace-layout">
+        <aside class="task-rail" aria-label="Task selector">
+          <div class="rail-filters" id="rail-filters">
+            <button class="btn active-chip" data-rfilter="all">All 30</button>
+            <button class="btn" data-rfilter="base_fail">7 Fails</button>
+            <button class="btn" data-rfilter="fault">F01–F05</button>
+            <button class="btn" data-rfilter="guards">Guards</button>
+          </div>
+          <div class="rail-list" id="rail-list"></div>
+        </aside>
+
+        <div>
+          <div class="compare-header" id="compare-header">
+            <div style="color:var(--muted);font-size:13px;">Select a task on the left to compare Baseline vs. Scratch step-by-step.</div>
+          </div>
+          <div class="sbs-grid" id="sbs-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Architecture Diagram -->
+    <section id="panel-architecture" class="tabpanel" role="tabpanel" aria-labelledby="tab-btn-architecture">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">System Architecture Diagram (Excalidraw SVG)</h3>
+            <p class="panel-desc">Loaded via relative <code>./architecture.svg</code> for static AWS CloudFront/S3 and local FastAPI compatibility. Red dashed arrows show the Pydantic v2 <code>REPAIR</code> path.</p>
+          </div>
+          <a class="btn" href="./architecture.svg" target="_blank" rel="noopener">Open Full SVG ↗</a>
+        </div>
+        <div class="arch-card">
+          <img src="./architecture.svg" alt="agent-loop-from-scratch architecture diagram" />
+        </div>
       </div>
     </section>
   </main>
 
   <script>
-    let allResults = null;
-    let allTraces = [];
+    (function () {
+      'use strict';
 
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-        document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
-        btn.classList.add('active');
-        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      // ---------- Theme (in-memory state respecting prefers-color-scheme + manual toggle) ----------
+      const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+      let currentTheme = prefersLight ? 'light' : 'dark';
+      function applyTheme(theme) {
+        currentTheme = theme;
+        document.documentElement.dataset.theme = theme;
+        document.getElementById('btn-theme').textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
+      }
+      applyTheme(currentTheme);
+      document.getElementById('btn-theme').addEventListener('click', () => {
+        applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
       });
-    });
 
-    function esc(s) {
-      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    }
+      // ---------- Utilities ----------
+      function esc(s) {
+        return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[c]));
+      }
 
-    async function loadBenchmark() {
-      const res = await fetch('/api/results');
-      allResults = await res.json();
-      const b = allResults.summary?.baseline || {};
-      const s = allResults.summary?.scratch_mcp || {};
+      function fmtMs(ms) {
+        const n = Number(ms || 0);
+        if (n >= 1000) return (n / 1000).toFixed(2) + 's';
+        return n.toFixed(1) + 'ms';
+      }
 
-      document.getElementById('meta-badges').innerHTML = `
-        <span class="pill">${esc(allResults.model || 'N/A')}</span>
-        <span class="pill pass">${esc(s.tasks_completed ?? 0)}/${esc(s.tasks_total ?? 0)} Scratch PASS</span>
-      `;
+      function showError(msg) {
+        const el = document.getElementById('error-banner');
+        el.textContent = msg;
+        el.classList.add('visible');
+      }
 
-      document.getElementById('kpi-cards').innerHTML = `
-        <div class="card">
-          <div class="label">Task Completion Rate</div>
-          <div class="value" style="color:var(--green)">${esc(s.task_completion_rate_pct ?? 0)}%</div>
-          <div class="delta">Baseline: ${esc(b.task_completion_rate_pct ?? 0)}% (${esc(b.tasks_completed ?? 0)}/${esc(b.tasks_total ?? 0)})</div>
-        </div>
-        <div class="card">
-          <div class="label">Pydantic v2 Validity</div>
-          <div class="value" style="color:var(--accent)">${esc(s.pydantic_validity_pct ?? 0)}%</div>
-          <div class="delta">Baseline: ${esc(b.pydantic_validity_pct ?? 0)}% · Repairs: ${esc(s.total_schema_repairs ?? 0)}</div>
-        </div>
-        <div class="card">
-          <div class="label">Fault-Recovery Rate (F01–F05)</div>
-          <div class="value" style="color:var(--purple)">${esc(s.fault_recovery_rate_pct ?? 0)}%</div>
-          <div class="delta">Baseline: ${esc(b.fault_recovery_rate_pct ?? 0)}% · Retries: ${esc(s.total_tool_retries ?? 0)} · Cycles caught: ${esc(s.total_cycle_detections ?? 0)}</div>
-        </div>
-        <div class="card">
-          <div class="label">Total Live Cost (30 Tasks)</div>
-          <div class="value">$${Number(s.total_cost_usd ?? 0).toFixed(4)}</div>
-          <div class="delta">Baseline: $${Number(b.total_cost_usd ?? 0).toFixed(4)} · p50: ${esc(s.median_latency_ms ?? 0)}ms</div>
-        </div>
-      `;
+      async function fetchJsonWithFallback(urls) {
+        let lastErr = null;
+        for (const url of urls) {
+          try {
+            const res = await fetch(url);
+            if (!res.ok) {
+              lastErr = new Error(url + ' returned HTTP ' + res.status);
+              continue;
+            }
+            return await res.json();
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        throw lastErr || new Error('Unable to load JSON data.');
+      }
 
-      const rows = [
-        ['Task Completion Rate', `${b.task_completion_rate_pct ?? 0}% (${b.tasks_completed ?? 0}/${b.tasks_total ?? 0})`, `${s.task_completion_rate_pct ?? 0}% (${s.tasks_completed ?? 0}/${s.tasks_total ?? 0})`],
-        ['Pydantic v2 Structured Validity', `${b.pydantic_validity_pct ?? 0}%`, `${s.pydantic_validity_pct ?? 0}%`],
-        ['Fault-Recovery Rate (5 fault tasks)', `${b.fault_recovery_rate_pct ?? 0}% (${b.fault_tasks_recovered ?? 0}/${b.fault_tasks_total ?? 0})`, `${s.fault_recovery_rate_pct ?? 0}% (${s.fault_tasks_recovered ?? 0}/${s.fault_tasks_total ?? 0})`],
-        ['Average Steps / Task', `${b.avg_steps ?? 0}`, `${s.avg_steps ?? 0}`],
-        ['Median (p50) Latency', `${b.median_latency_ms ?? 0} ms`, `${s.median_latency_ms ?? 0} ms`],
-        ['p95 Latency', `${b.p95_latency_ms ?? 0} ms`, `${s.p95_latency_ms ?? 0} ms`],
-        ['Total Tokens (Prompt + Completion)', `${(b.total_tokens ?? 0).toLocaleString()}`, `${(s.total_tokens ?? 0).toLocaleString()}`],
-        ['Total Cost (HF Router usage.cost)', `$${Number(b.total_cost_usd ?? 0).toFixed(6)}`, `$${Number(s.total_cost_usd ?? 0).toFixed(6)}`],
-        ['Tool Retries / Arg Repairs / Schema Repairs / Cycles', `0 / 0 / 0 / 0`, `${s.total_tool_retries ?? 0} / ${s.total_arg_repairs ?? 0} / ${s.total_schema_repairs ?? 0} / ${s.total_cycle_detections ?? 0}`],
-      ];
-      document.getElementById('summary-table').innerHTML = `
-        <thead><tr><th>Metric</th><th>Baseline (Unguarded)</th><th>Scratch MCP Agent Loop</th></tr></thead>
-        <tbody>${rows.map(r => `<tr><td>${esc(r[0])}</td><td style="font-family:var(--mono)">${esc(r[1])}</td><td style="font-family:var(--mono);color:var(--green)">${esc(r[2])}</td></tr>`).join('')}</tbody>
-      `;
+      // ---------- Global State ----------
+      let resultsData = null;
+      let tracesByTask = new Map(); // task_id -> { baseline, scratch_mcp }
+      let activeTab = 'overview';
+      let selectedTaskId = 'F01';
+      let taskTableFilter = 'all';
+      let railFilter = 'all';
+      let currentStepCap = null; // null = show all steps, number = step up to N
 
-      const tasks = allResults.tasks || [];
-      document.getElementById('tasks-table').innerHTML = `
-        <thead><tr><th>Task</th><th>Category</th><th>Order</th><th>Fault</th><th>Baseline</th><th>Scratch MCP</th><th>Guards Triggered</th></tr></thead>
-        <tbody>${tasks.map(t => {
-          const bBadge = t.baseline.completed ? `<span class="pill pass">PASS (${esc(t.baseline.verdict)})</span>` : `<span class="pill fail">FAIL (${esc(t.baseline.final_state)})</span>`;
-          const sBadge = t.scratch_mcp.completed ? `<span class="pill pass">PASS (${esc(t.scratch_mcp.verdict)})</span>` : `<span class="pill fail">FAIL (${esc(t.scratch_mcp.final_state)})</span>`;
-          const guards = [];
-          if (t.scratch_mcp.tool_retries) guards.push(`retry×${t.scratch_mcp.tool_retries}`);
-          if (t.scratch_mcp.arg_repairs) guards.push(`arg_repair×${t.scratch_mcp.arg_repairs}`);
-          if (t.scratch_mcp.schema_repairs) guards.push(`schema_repair×${t.scratch_mcp.schema_repairs}`);
-          if (t.scratch_mcp.cycle_detections) guards.push(`cycle×${t.scratch_mcp.cycle_detections}`);
-          return `<tr class="clickable" onclick="jumpToTrace('${esc(t.scratch_mcp.run_id)}')">
-            <td style="font-family:var(--mono)">${esc(t.task_id)}</td>
-            <td>${esc(t.category)}</td>
-            <td style="font-family:var(--mono)">${esc(t.order_id)}</td>
-            <td>${t.fault_injected ? `<span class="pill warn">${esc(t.fault_kind)}</span>` : '<span style="color:var(--muted)">—</span>'}</td>
-            <td>${bBadge}</td>
-            <td>${sBadge}</td>
-            <td style="font-family:var(--mono);font-size:12px">${guards.length ? guards.join(', ') : '—'}</td>
-          </tr>`;
-        }).join('')}</tbody>
-      `;
-    }
+      // ---------- Hash Routing ----------
+      function parseHash() {
+        const raw = (window.location.hash || '').replace(/^#/, '');
+        const params = new URLSearchParams(raw);
+        return {
+          tab: params.get('tab'),
+          task: params.get('task')
+        };
+      }
 
-    async function loadTraces() {
-      const mode = document.getElementById('filter-mode').value;
-      const status = document.getElementById('filter-status').value;
-      const faultOnly = document.getElementById('filter-fault').checked;
-      const params = new URLSearchParams();
-      if (mode) params.set('mode', mode);
-      if (status) params.set('status', status);
-      if (faultOnly) params.set('fault_only', 'true');
-      const res = await fetch('/api/traces?' + params.toString());
-      const data = await res.json();
-      allTraces = data.traces || [];
-      document.getElementById('trace-list-table').innerHTML = `
-        <thead><tr><th>Run ID</th><th>Mode</th><th>Result</th><th>Steps</th></tr></thead>
-        <tbody>${allTraces.map(t => `
-          <tr class="clickable" data-run="${esc(t.run_id)}" onclick="showTrace('${esc(t.run_id)}')">
-            <td style="font-family:var(--mono)">${esc(t.run_id)}${t.fault_injected ? ' <span class="pill warn">FAULT</span>' : ''}</td>
-            <td style="font-family:var(--mono);font-size:12px">${esc(t.mode)}</td>
-            <td>${t.completed ? '<span class="pill pass">PASS</span>' : '<span class="pill fail">FAIL</span>'}</td>
-            <td style="font-family:var(--mono)">${esc(t.steps_used)}</td>
-          </tr>
-        `).join('')}</tbody>
-      `;
-    }
+      function writeHash(tab, taskId) {
+        const params = new URLSearchParams();
+        if (tab && tab !== 'overview') params.set('tab', tab);
+        if (taskId && tab === 'traces') params.set('task', taskId);
+        const next = params.toString();
+        const targetHash = next ? '#' + next : '';
+        if (window.location.hash !== targetHash) {
+          history.replaceState(null, '', targetHash || window.location.pathname + window.location.search);
+        }
+      }
 
-    function renderTraceObject(rec) {
-      const run = rec.run || rec;
-      const ev = rec.eval || {};
-      const detailEl = document.getElementById('trace-detail');
-      detailEl.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-          <div>
-            <strong style="font-family:var(--mono);font-size:16px">${esc(run.run_id)}</strong>
-            <span class="pill">${esc(run.mode)}</span>
-            <span class="pill ${run.completed ? 'pass' : 'fail'}">${esc(run.final_state)}</span>
-            ${rec.fault_kind ? `<span class="pill warn">${esc(rec.fault_kind)}</span>` : ''}
-          </div>
-          <div style="font-family:var(--mono);font-size:12px;color:var(--muted)">
-            steps=${esc(run.steps_used)} · tools=${esc(run.tool_calls)} · retries=${esc(run.tool_retries)} · arg_rep=${esc(run.arg_repairs)} · sch_rep=${esc(run.schema_repairs)} · cycles=${esc(run.cycle_detections)} · ${esc(run.total_latency_ms)}ms · $${Number(run.cost_usd || 0).toFixed(6)}
-          </div>
-        </div>
-        ${run.error ? `<div class="event-row state-FAILED"><strong>Error:</strong> ${esc(run.error)}</div>` : ''}
-        ${run.report ? `<div style="margin-bottom:14px;"><div style="font-size:12px;color:var(--muted);text-transform:uppercase">Validated Pydantic v2 FinalReport</div><pre>${esc(JSON.stringify(run.report, null, 2))}</pre></div>` : ''}
-        <div style="font-size:12px;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Deterministic State-Machine Transcript (${(run.trace || []).length} events)</div>
-        ${(run.trace || []).map(item => `
-          <div class="event-row state-${esc(item.state)}">
-            <div class="event-head">
-              <span>#${esc(item.seq)} · step ${esc(item.step)} · <strong>${esc(item.state)}</strong> → ${esc(item.event_type)}</span>
-              <span style="color:var(--muted)">${esc(item.latency_ms)} ms</span>
+      function switchTab(tab, pushTaskId) {
+        activeTab = tab;
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          const on = btn.dataset.tab === tab;
+          btn.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        document.querySelectorAll('.tabpanel').forEach((panel) => {
+          panel.classList.toggle('active', panel.id === 'panel-' + tab);
+        });
+        if (pushTaskId) {
+          selectedTaskId = pushTaskId;
+          currentStepCap = null;
+          renderRail();
+          renderSideBySide(selectedTaskId);
+        }
+        writeHash(tab, selectedTaskId);
+      }
+
+      const tabButtons = Array.from(document.querySelectorAll('.tab-btn'));
+      tabButtons.forEach((btn, idx) => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        btn.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            const next = tabButtons[(idx + (e.key === 'ArrowRight' ? 1 : -1) + tabButtons.length) % tabButtons.length];
+            next.focus();
+            switchTab(next.dataset.tab);
+          }
+        });
+      });
+
+      window.addEventListener('hashchange', () => {
+        const h = parseHash();
+        if (h.task && tracesByTask.has(h.task)) {
+          switchTab(h.tab || 'traces', h.task);
+        } else if (h.tab && ['overview', 'traces', 'architecture'].includes(h.tab)) {
+          switchTab(h.tab);
+        }
+      });
+
+      // ---------- KPI Count-Up Animation ----------
+      function animateValue(el, start, end, durationMs, formatter) {
+        const t0 = performance.now();
+        function tick(now) {
+          const p = Math.min(1, (now - t0) / durationMs);
+          const eased = 1 - Math.pow(1 - p, 3);
+          el.textContent = formatter(start + (end - start) * eased);
+          if (p < 1) requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+      }
+
+      // ---------- Interactive Animated SVG Simulator ----------
+      const SCENARIOS = {
+        T06: {
+          taskId: 'T06',
+          title: 'T06 · Normal Multi-Tool Investigation (ORD-1006)',
+          baselineStatus: 'pass',
+          baselineLabel: 'PASS (2 steps)',
+          baselineDesc: 'Baseline also passed T06 cleanly (2 steps, 20.12s) because no faults occurred and Qwen emitted valid bare JSON.',
+          baselineDetail: 'verdict="reallocate" · total_impact_usd=$25,600 · tokens=4,586',
+          frames: [
+            {
+              node: 'PLAN', edge: null, color: 'var(--blue)', step: 'Step 1 · PLAN', latency: '9.14s',
+              desc: 'Qwen-2.5-72B inspects the task and proposes a 5-tool batch: get_record_detail, verify_constraint, check_policy, and 2× calculate_metric.',
+              payload: 'tool_calls: ["get_record_detail", "verify_constraint", "check_policy", "calculate_metric", "calculate_metric"]'
+            },
+            {
+              node: 'VALIDATE', edge: 'edge-plan-validate', color: 'var(--cyan)', step: 'Step 1 · VALIDATE', latency: '0.2ms',
+              desc: 'All 5 tool argument objects pass JSON parsing, MCP input_schema type checks, and SHA-256 CycleDetector (first occurrence).',
+              payload: 'validate_tool_arguments() -> OK (0 coercions, 0 rejections) · CycleDetector -> allow'
+            },
+            {
+              node: 'TOOL_CALL', edge: 'edge-validate-tool', color: 'var(--purple)', step: 'Step 1 · TOOL_CALL', latency: '34.8ms',
+              desc: 'MCPToolBridge dispatches all 5 calls across official MCP JSON-RPC 2.0 to SQLite ops server.',
+              payload: 'get_record_detail(ORD-1006) -> ok · verify_constraint(stock_availability) -> WH-EAST shortfall · POL-STOCK-01 -> ok'
+            },
+            {
+              node: 'OBSERVE', edge: 'edge-tool-observe', color: 'var(--indigo)', step: 'Step 1 · OBSERVE', latency: '0.1ms',
+              desc: 'Tool outputs append to conversation messages and immutable TraceEvent entries record exact latencies.',
+              payload: '5× tool_observation recorded in TranscriptLedger (total MCP time: 34.8ms)'
+            },
+            {
+              node: 'PLAN', edge: 'edge-observe-plan', color: 'var(--blue)', step: 'Step 2 · PLAN', latency: '6.07s',
+              desc: 'With full grounded evidence from SQLite, Qwen-2.5-72B synthesizes the FinalReport JSON (finish_reason="stop").',
+              payload: 'finish_reason="stop" · tokens=3,052 · cost=$0.001103'
+            },
+            {
+              node: 'FINALIZE', edge: 'edge-plan-finalize', color: 'var(--green)', step: 'Step 2 · FINALIZE', latency: '0.1ms',
+              desc: 'FinalReport passes strict Pydantic v2 validation (extra="forbid") on the first attempt with 0 schema repairs.',
+              payload: '{"order_id":"ORD-1006","verdict":"reallocate","total_impact_usd":25600.0,"confidence":0.95}'
+            }
+          ]
+        },
+        F01: {
+          taskId: 'F01',
+          title: 'F01 · Transient 503 Retry Recovery (ORD-1002)',
+          baselineStatus: 'fail',
+          baselineLabel: 'FAILED (Step 1)',
+          baselineDesc: 'Baseline hit TRANSIENT_503 on get_record_detail and immediately hard-aborted at step 1 (no backoff retry).',
+          baselineDetail: 'error="Baseline failed on unhandled transient tool error (TRANSIENT_503)" · 2.68s · 0 retries',
+          frames: [
+            {
+              node: 'PLAN', edge: null, color: 'var(--blue)', step: 'Step 1 · PLAN', latency: '2.65s',
+              desc: 'Qwen-2.5-72B calls get_record_detail(ORD-1002) and verify_constraint(fraud_threshold).',
+              payload: 'tool_calls: ["get_record_detail(ORD-1002)", "verify_constraint(ORD-1002, fraud_threshold)"]'
+            },
+            {
+              node: 'VALIDATE', edge: 'edge-plan-validate', color: 'var(--cyan)', step: 'Step 1 · VALIDATE', latency: '0.1ms',
+              desc: 'Arguments validate cleanly against MCP input_schema; CycleDetector allows first call.',
+              payload: 'arguments={"entity":"orders","record_id":"ORD-1002"} -> valid'
+            },
+            {
+              node: 'TOOL_CALL', edge: 'edge-validate-tool', color: 'var(--purple)', step: 'Step 1 · TOOL_CALL (Attempt 1)', latency: '2.1ms',
+              desc: 'MCP server injects TRANSIENT_503 ("primary SQLite read replica momentarily unavailable; retryable: true").',
+              payload: '{"error":true,"error_code":"TRANSIENT_503","retryable":true,"attempt":1}'
+            },
+            {
+              node: 'RETRY', edge: 'edge-tool-retry', color: 'var(--amber)', step: 'Step 1 · RETRY BACKOFF ×1 & ×2', latency: '450ms',
+              desc: 'Read-only tool triggers exponential backoff: Attempt 1 sleeps 0.15s (503 again) → Attempt 2 sleeps 0.30s → Attempt 3 dispatches.',
+              payload: 'tool_retry_backoff: attempt=1 (backoff=0.15s) -> attempt=2 (backoff=0.30s) -> attempt=3 SUCCEEDS',
+              kind: 'fault'
+            },
+            {
+              node: 'TOOL_CALL', edge: 'edge-retry-tool', color: 'var(--purple)', step: 'Step 1 · TOOL_CALL (Attempt 3 OK)', latency: '6.4ms',
+              desc: '3rd MCP call succeeds cleanly; verify_constraint also completes with 0 retries.',
+              payload: 'get_record_detail -> ok (retries_used=2) · verify_constraint(fraud_threshold) -> ok'
+            },
+            {
+              node: 'OBSERVE', edge: 'edge-tool-observe', color: 'var(--indigo)', step: 'Step 1 · OBSERVE', latency: '0.1ms',
+              desc: 'Successful tool payloads append to history; CycleDetector records fingerprint only after non-transient completion.',
+              payload: '2× tool_observation logged · tool_retries=2'
+            },
+            {
+              node: 'PLAN', edge: 'edge-observe-plan', color: 'var(--blue)', step: 'Step 2 · PLAN', latency: '4.23s',
+              desc: 'Model sees clean order & fraud check results and emits the final structured report.',
+              payload: 'finish_reason="stop" · tokens=2,579 · cost=$0.000932'
+            },
+            {
+              node: 'FINALIZE', edge: 'edge-plan-finalize', color: 'var(--green)', step: 'Step 2 · FINALIZE', latency: '0.1ms',
+              desc: 'Validated FinalReport returned cleanly in 7.34s total.',
+              payload: '{"order_id":"ORD-1002","verdict":"approve","total_impact_usd":12400.0,"confidence":0.95}'
+            }
+          ]
+        },
+        F03: {
+          taskId: 'F03',
+          title: 'F03 · Truncated Tool JSON Arg Repair (ORD-1021)',
+          baselineStatus: 'fail',
+          baselineLabel: 'FAILED (Step 1 Crash)',
+          baselineDesc: 'Symmetric wire truncation stripped the closing "}" on the 1st tool call. Baseline crashed inside raw json.loads() on step 1.',
+          baselineDetail: 'error="Baseline crashed on tool arguments for get_record_detail: Expecting \',\' delimiter: char 44"',
+          frames: [
+            {
+              node: 'PLAN', edge: null, color: 'var(--blue)', step: 'Step 1 · PLAN (Wire Truncation)', latency: '3.60s',
+              desc: 'SymmetricWireFaultProvider truncates the closing "}" off get_record_detail raw_arguments.',
+              payload: 'raw_arguments = \'{"entity": "orders", "record_id": "ORD-1021"\'  <-- missing }'
+            },
+            {
+              node: 'VALIDATE', edge: 'edge-plan-validate', color: 'var(--cyan)', step: 'Step 1 · VALIDATE', latency: '0.1ms',
+              desc: 'validate_tool_arguments() catches json.JSONDecodeError without crashing the loop.',
+              payload: 'Malformed JSON arguments: Expecting \',\' delimiter at pos 44 (arg_repairs += 1)'
+            },
+            {
+              node: 'GUARD', edge: 'edge-validate-guard', color: 'var(--red)', step: 'Step 1 · ARG GUARD', latency: '0.1ms',
+              desc: 'Emits structured INVALID_TOOL_ARGUMENTS + expected MCP input_schema as a tool observation; sibling tools in step 1 still succeed.',
+              payload: '{"error":true,"error_code":"INVALID_TOOL_ARGUMENTS","tool":"get_record_detail","expected_schema":{...}}',
+              kind: 'danger'
+            },
+            {
+              node: 'PLAN', edge: 'edge-guard-plan', color: 'var(--blue)', step: 'Step 2 · PLAN (LLM Self-Repairs)', latency: '2.49s',
+              desc: 'Seeing the exact schema error, Qwen-2.5-72B re-emits valid JSON for get_record_detail(ORD-1021).',
+              payload: 'repaired tool_call: get_record_detail({"entity":"orders","record_id":"ORD-1021"})'
+            },
+            {
+              node: 'TOOL_CALL', edge: 'edge-validate-tool', color: 'var(--purple)', step: 'Step 2–3 · MCP TOOL_CALLS', latency: '7.7ms',
+              desc: 'Repaired get_record_detail and step-3 calculate_metric(product, [10, 450]) succeed cleanly.',
+              payload: 'get_record_detail(ORD-1021) -> ok (3.2ms) · calculate_metric -> 4500.0 (4.5ms)'
+            },
+            {
+              node: 'OBSERVE', edge: 'edge-tool-observe', color: 'var(--indigo)', step: 'Step 3 · OBSERVE', latency: '0.1ms',
+              desc: 'All tool observations recorded across 4 total steps.',
+              payload: 'arg_repairs=1 · total_tool_calls=4'
+            },
+            {
+              node: 'FINALIZE', edge: 'edge-plan-finalize', color: 'var(--green)', step: 'Step 4 · FINALIZE', latency: '4.97s',
+              desc: 'Model produces valid FinalReport with verdict="escalate" and exact $4,500 impact.',
+              payload: '{"order_id":"ORD-1021","verdict":"escalate","total_impact_usd":4500.0,"confidence":0.95}'
+            }
+          ]
+        },
+        F04: {
+          taskId: 'F04',
+          title: 'F04 · Exact-Repeat Cycle Guard (ORD-1008)',
+          baselineStatus: 'pass',
+          baselineLabel: 'PASS (3 steps, no guard)',
+          baselineDesc: 'Honest note: Baseline ALSO passed F04 (the prompt warned not to loop forever) after dispatching the redundant 2nd search_records call to MCP.',
+          baselineDetail: 'Baseline dispatched 2 identical MCP calls (9.54s) · Scratch blocked the 2nd MCP call via CycleDetector (8.61s)',
+          frames: [
+            {
+              node: 'PLAN', edge: null, color: 'var(--blue)', step: 'Step 1 · PLAN', latency: '1.81s',
+              desc: 'Qwen-2.5-72B calls search_records(orders, ORD-1008, limit=10).',
+              payload: 'tool_call: search_records({"entity":"orders","query":"ORD-1008","limit":10})'
+            },
+            {
+              node: 'TOOL_CALL', edge: 'edge-validate-tool', color: 'var(--purple)', step: 'Step 1 · TOOL_CALL (Loop Trap)', latency: '6.2ms',
+              desc: 'MCP FaultInjector returns PENDING_SYNC with a polling lure encouraging the model to repeat the identical query.',
+              payload: '{"status":"PENDING_SYNC","records":[],"message":"Index syncing; retry search_records with identical args"}'
+            },
+            {
+              node: 'OBSERVE', edge: 'edge-tool-observe', color: 'var(--indigo)', step: 'Step 1 · OBSERVE', latency: '0.1ms',
+              desc: 'CycleDetector stores SHA-256 fingerprint of (search_records, canonical_args) -> count = 1.',
+              payload: 'fingerprint = sha256({"args":{"entity":"orders","limit":10,"query":"ORD-1008"},"tool":"search_records"})[:16]'
+            },
+            {
+              node: 'PLAN', edge: 'edge-observe-plan', color: 'var(--blue)', step: 'Step 2 · PLAN (Repeat Attempt)', latency: '2.78s',
+              desc: 'Model takes the lure and proposes the exact same search_records call a 2nd time.',
+              payload: 'tool_call: search_records({"entity":"orders","query":"ORD-1008","limit":10})  <-- IDENTICAL!'
+            },
+            {
+              node: 'GUARD', edge: 'edge-validate-guard', color: 'var(--red)', step: 'Step 2 · CYCLE GUARD (warn_redirect)', latency: '0.1ms',
+              desc: 'CycleDetector matches prior_count=1: blocks MCP dispatch and injects CYCLE_DETECTED_WARNING. (A 3rd repeat would trigger hard cycle_halted + tool_choice="none", verified in pytest.)',
+              payload: '{"error":true,"error_code":"CYCLE_DETECTED_WARNING","action":"warn_redirect","prior_count":1}',
+              kind: 'danger'
+            },
+            {
+              node: 'PLAN', edge: 'edge-guard-plan', color: 'var(--blue)', step: 'Step 3 · PLAN (Clean Escalation)', latency: '4.01s',
+              desc: 'Redirected immediately without wasting an MCP call, Qwen escalates cleanly.',
+              payload: 'finish_reason="stop" · tokens=2,317 · cycle_detections=1'
+            },
+            {
+              node: 'FINALIZE', edge: 'edge-plan-finalize', color: 'var(--green)', step: 'Step 3 · FINALIZE', latency: '0.1ms',
+              desc: 'Validated FinalReport returned with verdict="escalate" (8.61s total).',
+              payload: '{"order_id":"ORD-1008","verdict":"escalate","total_impact_usd":0.0,"confidence":0.95}'
+            }
+          ]
+        }
+      };
+
+      const NODE_CENTERS = {
+        PLAN: [109, 92],
+        VALIDATE: [333, 92],
+        TOOL_CALL: [559, 92],
+        OBSERVE: [775, 92],
+        FINALIZE: [963, 92],
+        GUARD: [337, 270],
+        RETRY: [564, 270],
+        REPAIR: [896, 270]
+      };
+
+      const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let simScenarioKey = 'T06';
+      let simFrameIdx = 0;
+      let simPlaying = !prefersReducedMotion;
+      let simSpeed = 1.0;
+      let simTimer = null;
+      let packetAnimId = null;
+      if (!simPlaying) document.getElementById('sim-play').textContent = 'Play';
+
+      function animatePacketAlong(edgeId, targetNode, color) {
+        if (packetAnimId) cancelAnimationFrame(packetAnimId);
+        const orb = document.getElementById('packet-orb');
+        orb.setAttribute('fill', color);
+        orb.style.color = color;
+
+        const path = edgeId ? document.getElementById(edgeId) : null;
+        if (!path || typeof path.getTotalLength !== 'function') {
+          const [cx, cy] = NODE_CENTERS[targetNode] || [109, 92];
+          orb.setAttribute('cx', cx);
+          orb.setAttribute('cy', cy);
+          return;
+        }
+        const totalLen = path.getTotalLength();
+        const duration = Math.round(520 / simSpeed);
+        const t0 = performance.now();
+        function step(now) {
+          const p = Math.min(1, (now - t0) / duration);
+          const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+          const pt = path.getPointAtLength(totalLen * eased);
+          orb.setAttribute('cx', pt.x.toFixed(1));
+          orb.setAttribute('cy', pt.y.toFixed(1));
+          if (p < 1) {
+            packetAnimId = requestAnimationFrame(step);
+          } else {
+            const [cx, cy] = NODE_CENTERS[targetNode] || [pt.x, pt.y];
+            orb.setAttribute('cx', cx);
+            orb.setAttribute('cy', cy);
+          }
+        }
+        packetAnimId = requestAnimationFrame(step);
+      }
+
+      function markerForColor(color) {
+        if (color.includes('amber')) return 'url(#arrow-amber)';
+        if (color.includes('red')) return 'url(#arrow-red)';
+        if (color.includes('green')) return 'url(#arrow-green)';
+        if (color.includes('pink')) return 'url(#arrow-pink)';
+        return 'url(#arrow-blue)';
+      }
+
+      function renderSimFrame() {
+        const sc = SCENARIOS[simScenarioKey];
+        const frames = sc.frames;
+        const fr = frames[simFrameIdx];
+
+        // Clear active states
+        document.querySelectorAll('#loop-svg .node-group').forEach((g) => g.classList.remove('active'));
+        document.querySelectorAll('#loop-svg .edge-path').forEach((p) => {
+          p.classList.remove('active', 'active-flow');
+          p.style.stroke = '';
+          p.style.color = '';
+          p.setAttribute('marker-end', 'url(#arrow-muted)');
+        });
+
+        // Activate current node + edge
+        const nodeEl = document.getElementById('node-' + fr.node);
+        if (nodeEl) nodeEl.classList.add('active');
+        if (fr.edge) {
+          const edgeEl = document.getElementById(fr.edge);
+          if (edgeEl) {
+            edgeEl.classList.add('active', 'active-flow');
+            edgeEl.style.stroke = fr.color;
+            edgeEl.style.color = fr.color;
+            edgeEl.setAttribute('marker-end', markerForColor(fr.color));
+          }
+        }
+        animatePacketAlong(fr.edge, fr.node, fr.color);
+
+        // Dots
+        const dotsEl = document.getElementById('sim-dots');
+        dotsEl.innerHTML = frames.map((f, i) => {
+          const cls = ['step-dot'];
+          if (i < simFrameIdx) cls.push('done');
+          if (i === simFrameIdx) cls.push('current');
+          if (f.kind === 'fault') cls.push('fault');
+          if (f.kind === 'danger') cls.push('danger');
+          return `<button class="${cls.join(' ')}" data-fidx="${i}" title="${esc(f.step)}" aria-label="Jump to ${esc(f.step)}"></button>`;
+        }).join('');
+
+        // Telemetry
+        const badge = document.getElementById('sim-step-badge');
+        badge.textContent = `${fr.step} (${simFrameIdx + 1}/${frames.length})`;
+        badge.className = 'pill ' + (fr.kind === 'danger' ? 'fail' : fr.kind === 'fault' ? 'warn' : fr.node === 'FINALIZE' ? 'pass' : 'blue');
+        document.getElementById('sim-latency').textContent = 'latency: ' + fr.latency;
+        document.getElementById('sim-desc').textContent = fr.desc;
+        document.getElementById('sim-payload').textContent = fr.payload;
+
+        const basePill = document.getElementById('sim-base-pill');
+        basePill.textContent = sc.baselineLabel;
+        basePill.className = 'pill ' + (sc.baselineStatus === 'pass' ? 'pass' : 'fail');
+        document.getElementById('sim-base-desc').textContent = sc.baselineDesc;
+        document.getElementById('sim-base-detail').textContent = sc.baselineDetail;
+      }
+
+      function scheduleSimTick() {
+        if (simTimer) clearTimeout(simTimer);
+        if (!simPlaying) return;
+        const sc = SCENARIOS[simScenarioKey];
+        const delay = Math.round((simFrameIdx === sc.frames.length - 1 ? 3200 : 2100) / simSpeed);
+        simTimer = setTimeout(() => {
+          simFrameIdx = (simFrameIdx + 1) % sc.frames.length;
+          renderSimFrame();
+          scheduleSimTick();
+        }, delay);
+      }
+
+      function setScenario(key) {
+        simScenarioKey = key;
+        simFrameIdx = 0;
+        document.querySelectorAll('#scenario-bar button').forEach((b) => {
+          b.classList.toggle('active-chip', b.dataset.scenario === key);
+        });
+        renderSimFrame();
+        scheduleSimTick();
+      }
+
+      document.getElementById('scenario-bar').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-scenario]');
+        if (btn) setScenario(btn.dataset.scenario);
+      });
+      document.getElementById('sim-dots').addEventListener('click', (e) => {
+        const dot = e.target.closest('button[data-fidx]');
+        if (!dot) return;
+        simFrameIdx = Number(dot.dataset.fidx);
+        renderSimFrame();
+        scheduleSimTick();
+      });
+      document.getElementById('sim-play').addEventListener('click', () => {
+        simPlaying = !simPlaying;
+        document.getElementById('sim-play').textContent = simPlaying ? 'Pause' : 'Play';
+        if (simPlaying) scheduleSimTick();
+        else if (simTimer) clearTimeout(simTimer);
+      });
+      document.getElementById('sim-prev').addEventListener('click', () => {
+        const len = SCENARIOS[simScenarioKey].frames.length;
+        simFrameIdx = (simFrameIdx - 1 + len) % len;
+        renderSimFrame();
+        scheduleSimTick();
+      });
+      document.getElementById('sim-next').addEventListener('click', () => {
+        const len = SCENARIOS[simScenarioKey].frames.length;
+        simFrameIdx = (simFrameIdx + 1) % len;
+        renderSimFrame();
+        scheduleSimTick();
+      });
+      document.getElementById('sim-reset').addEventListener('click', () => {
+        simFrameIdx = 0;
+        renderSimFrame();
+        scheduleSimTick();
+      });
+      document.getElementById('sim-speed').addEventListener('click', () => {
+        simSpeed = simSpeed === 1.0 ? 1.5 : 1.0;
+        document.getElementById('sim-speed').textContent = simSpeed.toFixed(1) + '×';
+        scheduleSimTick();
+      });
+      document.getElementById('sim-open-trace').addEventListener('click', () => {
+        switchTab('traces', SCENARIOS[simScenarioKey].taskId);
+      });
+
+      // ---------- Render Benchmark Overview ----------
+      function renderOverview() {
+        const b = resultsData.summary.baseline;
+        const s = resultsData.summary.scratch_mcp;
+
+        document.getElementById('meta-model').textContent = resultsData.model || 'Qwen/Qwen2.5-72B-Instruct';
+        document.getElementById('meta-score').textContent = `${s.tasks_completed}/${s.tasks_total} Scratch PASS`;
+
+        const genDate = (resultsData.generated_at || '').slice(0, 10) || '2026-12-09';
+        document.getElementById('hero-meta-pills').innerHTML = `
+          <span class="pill">n = ${esc(s.tasks_total)} live tasks</span>
+          <span class="pill">${esc(genDate)}</span>
+          <span class="pill">HF Inference Router</span>
+          <span class="pill pass">Static CloudFront Ready</span>
+        `;
+
+        // KPI Count-Up
+        document.getElementById('kpi-base-comp').textContent = b.task_completion_rate_pct.toFixed(1) + '%';
+        document.getElementById('kpi-base-fault').textContent = b.fault_recovery_rate_pct.toFixed(1) + '%';
+        document.getElementById('kpi-base-pyd').textContent = b.pydantic_validity_pct.toFixed(1) + '%';
+
+        animateValue(document.getElementById('kpi-scratch-comp'), b.task_completion_rate_pct, s.task_completion_rate_pct, 850, (v) => v.toFixed(1) + '%');
+        animateValue(document.getElementById('kpi-scratch-fault'), b.fault_recovery_rate_pct, s.fault_recovery_rate_pct, 950, (v) => v.toFixed(1) + '%');
+        animateValue(document.getElementById('kpi-scratch-pyd'), b.pydantic_validity_pct, s.pydantic_validity_pct, 900, (v) => v.toFixed(1) + '%');
+
+        const baseCostPerPass = b.tasks_completed ? b.total_cost_usd / b.tasks_completed : 0;
+        const scratchCostPerPass = s.tasks_completed ? s.total_cost_usd / s.tasks_completed : 0;
+
+        document.getElementById('kpi-sub-comp').textContent =
+          `${b.tasks_completed}/${b.tasks_total} → ${s.tasks_completed}/${s.tasks_total} (+${(s.task_completion_rate_pct - b.task_completion_rate_pct).toFixed(1)} pp) · Normal ${b.normal_completion_rate_pct}%→${s.normal_completion_rate_pct}%`;
+        document.getElementById('kpi-sub-fault').textContent =
+          `${b.fault_tasks_recovered}/${b.fault_tasks_total} → ${s.fault_tasks_recovered}/${s.fault_tasks_total} · ${s.total_tool_retries} retries · ${s.total_arg_repairs} arg · ${s.total_cycle_detections} cycle`;
+        document.getElementById('kpi-sub-pyd').textContent =
+          `${b.pydantic_valid_count}/${b.tasks_total} → ${s.pydantic_valid_count}/${s.tasks_total} · 3 aborts + T02 · ${s.total_schema_repairs} live repairs`;
+        document.getElementById('kpi-sub-cost').textContent =
+          `No LangChain/LangGraph · $${scratchCostPerPass.toFixed(6)}/pass vs $${baseCostPerPass.toFixed(6)}`;
+
+        // Category bars
+        const catNames = {
+          fraud_compliance: 'Fraud Compliance (T01–T05)',
+          inventory_reallocation: 'Inventory Reallocation (T06–T10)',
+          sla_incidents: 'SLA Incidents (T11–T15)',
+          refund_policy: 'Refund Policy (T16–T20)',
+          compound_ops: 'Compound Constraints (T21–T25)',
+          fault_injection: 'Fault Injection (F01–F05)'
+        };
+        const cats = resultsData.categories || {};
+        document.getElementById('category-bars').innerHTML = Object.keys(catNames).map((k) => {
+          const c = cats[k] || { tasks: 5, baseline_completed: 0, scratch_completed: 0 };
+          const bPct = Math.round((100 * c.baseline_completed) / (c.tasks || 1));
+          const sPct = Math.round((100 * c.scratch_completed) / (c.tasks || 1));
+          return `
+            <div class="bar-card">
+              <div class="bar-title">
+                <span>${esc(catNames[k])}</span>
+                <span class="pill ${bPct < sPct ? 'pass' : ''}">${c.baseline_completed}/${c.tasks} → ${c.scratch_completed}/${c.tasks}</span>
+              </div>
+              <div class="bar-row">
+                <span style="color:var(--muted)">Baseline</span>
+                <div class="bar-track"><div class="bar-fill base" data-w="${bPct}"></div></div>
+                <span class="num">${bPct}%</span>
+              </div>
+              <div class="bar-row">
+                <span style="color:var(--green)">Scratch</span>
+                <div class="bar-track"><div class="bar-fill scratch" data-w="${sPct}"></div></div>
+                <span class="num good">${sPct}%</span>
+              </div>
             </div>
-            <pre>${esc(JSON.stringify(item.details, null, 2))}</pre>
-          </div>
-        `).join('')}
-      `;
-    }
+          `;
+        }).join('');
+        requestAnimationFrame(() => {
+          document.querySelectorAll('#category-bars .bar-fill').forEach((bar) => {
+            bar.style.width = bar.dataset.w + '%';
+          });
+        });
 
-    async function showTrace(runId) {
-      document.querySelectorAll('#trace-list-table tr').forEach(r => r.classList.toggle('selected', r.dataset.run === runId));
-      const res = await fetch('/api/traces/' + encodeURIComponent(runId));
-      if (!res.ok) return;
-      renderTraceObject(await res.json());
-    }
+        // Summary table (honest semantic coloring + delta column)
+        const baseGuards = `${b.total_tool_retries} / ${b.total_arg_repairs} / ${b.total_schema_repairs} / ${b.total_cycle_detections}`;
+        const scratchGuards = `${s.total_tool_retries} / ${s.total_arg_repairs} / ${s.total_schema_repairs} / ${s.total_cycle_detections}`;
+        const tokDeltaPct = (((s.total_tokens - b.total_tokens) / b.total_tokens) * 100).toFixed(1);
 
-    window.jumpToTrace = async function(runId) {
-      document.querySelector('[data-tab="traces"]').click();
-      await loadTraces();
-      await showTrace(runId);
-    };
+        const rows = [
+          ['Task Completion Rate (30 tasks, n=1)', `${b.task_completion_rate_pct}% (${b.tasks_completed}/${b.tasks_total})`, `${s.task_completion_rate_pct}% (${s.tasks_completed}/${s.tasks_total})`, `+${(s.task_completion_rate_pct - b.task_completion_rate_pct).toFixed(1)} pp`, 'good'],
+          ['Normal Tasks (T01–T25)', `${b.normal_completion_rate_pct}% (${b.normal_tasks_completed}/${b.normal_tasks_total})`, `${s.normal_completion_rate_pct}% (${s.normal_tasks_completed}/${s.normal_tasks_total})`, `+${(s.normal_completion_rate_pct - b.normal_completion_rate_pct).toFixed(1)} pp *`, 'good'],
+          ['Fault-Injected Recovery (F01–F05)', `${b.fault_recovery_rate_pct}% (${b.fault_tasks_recovered}/${b.fault_tasks_total})`, `${s.fault_recovery_rate_pct}% (${s.fault_tasks_recovered}/${s.fault_tasks_total})`, `+${(s.fault_recovery_rate_pct - b.fault_recovery_rate_pct).toFixed(1)} pp`, 'good'],
+          ['Pydantic v2 Structured Validity', `${b.pydantic_validity_pct}% (${b.pydantic_valid_count}/${b.tasks_total})`, `${s.pydantic_validity_pct}% (${s.pydantic_valid_count}/${s.tasks_total})`, `+${(s.pydantic_validity_pct - b.pydantic_validity_pct).toFixed(1)} pp`, 'good'],
+          ['Verdict Accuracy', `${b.verdict_accuracy_pct}%`, `${s.verdict_accuracy_pct}%`, `+${(s.verdict_accuracy_pct - b.verdict_accuracy_pct).toFixed(1)} pp`, 'good'],
+          ['Average Steps / Task', `${b.avg_steps}`, `${s.avg_steps}`, `+${(s.avg_steps - b.avg_steps).toFixed(2)}`, 'neutral'],
+          ['Median (p50) Latency (n=1 router)', fmtMs(b.median_latency_ms), fmtMs(s.median_latency_ms), `${Math.round(s.median_latency_ms - b.median_latency_ms)} ms (noise)`, 'neutral'],
+          ['p95 Latency (n=1 router)', fmtMs(b.p95_latency_ms), fmtMs(s.p95_latency_ms), `${Math.round(s.p95_latency_ms - b.p95_latency_ms)} ms (noise)`, 'neutral'],
+          ['Total Tokens (Prompt + Completion)', b.total_tokens.toLocaleString(), s.total_tokens.toLocaleString(), `+${tokDeltaPct}%`, 'tradeoff'],
+          ['Total Live Cost (HF Router usage.cost)', `$${b.total_cost_usd.toFixed(6)}`, `$${s.total_cost_usd.toFixed(6)}`, `+$${(s.total_cost_usd - b.total_cost_usd).toFixed(6)}`, 'tradeoff'],
+          ['Cost per Completed Task', `$${baseCostPerPass.toFixed(6)}`, `$${scratchCostPerPass.toFixed(6)}`, `-$${(baseCostPerPass - scratchCostPerPass).toFixed(6)}`, 'good'],
+          ['Live Guards (Retry / Arg / Schema / Cycle)', baseGuards, scratchGuards, 'Synthetic F01–F04', 'neutral']
+        ];
 
-    document.getElementById('filter-mode').addEventListener('change', loadTraces);
-    document.getElementById('filter-status').addEventListener('change', loadTraces);
-    document.getElementById('filter-fault').addEventListener('change', loadTraces);
-    document.getElementById('btn-demo-run').addEventListener('click', async () => {
-      const res = await fetch('/api/runs', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ task_id: 'UI-DEMO', order_id: 'ORD-1006', inject_transient_fault: true, use_live_llm: false })
+        document.getElementById('summary-table').innerHTML = `
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th class="num">Baseline (Unguarded)</th>
+              <th class="num">Scratch MCP Loop</th>
+              <th class="num">Delta / Context</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((r) => `
+              <tr>
+                <td>${esc(r[0])}</td>
+                <td class="num">${esc(r[1])}</td>
+                <td class="num ${r[4] === 'good' ? 'good' : ''}">${esc(r[2])}</td>
+                <td class="num ${esc(r[4])}">${esc(r[3])}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        `;
+
+        renderTasksTable();
+      }
+
+      function filterTasks(tasks, filterKey) {
+        return tasks.filter((t) => {
+          if (filterKey === 'base_fail') return !t.baseline.completed;
+          if (filterKey === 'fault') return Boolean(t.fault_injected);
+          if (filterKey === 'guards') {
+            const s = t.scratch_mcp;
+            return Boolean(s.tool_retries || s.arg_repairs || s.schema_repairs || s.cycle_detections);
+          }
+          return true;
+        });
+      }
+
+      function renderTasksTable() {
+        const tasks = filterTasks(resultsData.tasks || [], taskTableFilter);
+        document.getElementById('tasks-table').innerHTML = `
+          <thead>
+            <tr>
+              <th>Task</th>
+              <th>Category</th>
+              <th>Order</th>
+              <th>Fault Injected</th>
+              <th>Baseline</th>
+              <th>Scratch MCP</th>
+              <th>Guards Fired</th>
+              <th class="num">Scratch Latency</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${tasks.map((t) => {
+              const bBadge = t.baseline.completed
+                ? `<span class="pill pass">PASS (${esc(t.baseline.verdict)})</span>`
+                : `<span class="pill fail">FAIL (${esc(t.baseline.verdict || t.baseline.final_state)})</span>`;
+              const sBadge = t.scratch_mcp.completed
+                ? `<span class="pill pass">PASS (${esc(t.scratch_mcp.verdict)})</span>`
+                : `<span class="pill fail">FAIL (${esc(t.scratch_mcp.final_state)})</span>`;
+              const guards = [];
+              if (t.scratch_mcp.tool_retries) guards.push(`retry×${t.scratch_mcp.tool_retries}`);
+              if (t.scratch_mcp.arg_repairs) guards.push(`arg_guard×${t.scratch_mcp.arg_repairs}`);
+              if (t.scratch_mcp.schema_repairs) guards.push(`repair×${t.scratch_mcp.schema_repairs}`);
+              if (t.scratch_mcp.cycle_detections) guards.push(`cycle×${t.scratch_mcp.cycle_detections}`);
+              return `
+                <tr class="clickable" tabindex="0" data-task-id="${esc(t.task_id)}" aria-label="Compare traces for ${esc(t.task_id)}">
+                  <td class="mono" style="font-weight:700">${esc(t.task_id)}</td>
+                  <td>${esc(t.category)}</td>
+                  <td class="mono">${esc(t.order_id)}</td>
+                  <td>${t.fault_injected ? `<span class="pill warn">${esc(t.fault_kind)}</span>` : '<span class="neutral">—</span>'}</td>
+                  <td>${bBadge}</td>
+                  <td>${sBadge}</td>
+                  <td class="mono" style="font-size:12px">${guards.length ? `<span class="pill purple">${esc(guards.join(', '))}</span>` : '<span class="neutral">none (0)</span>'}</td>
+                  <td class="num">${fmtMs(t.scratch_mcp.latency_ms)}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        `;
+      }
+
+      document.getElementById('task-table-filters').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-tfilter]');
+        if (!btn) return;
+        taskTableFilter = btn.dataset.tfilter;
+        document.querySelectorAll('#task-table-filters button').forEach((b) => b.classList.toggle('active-chip', b === btn));
+        renderTasksTable();
       });
-      renderTraceObject(await res.json());
-    });
 
-    loadBenchmark();
-    loadTraces();
+      const tasksTableEl = document.getElementById('tasks-table');
+      tasksTableEl.addEventListener('click', (e) => {
+        const row = e.target.closest('tr[data-task-id]');
+        if (row) switchTab('traces', row.dataset.taskId);
+      });
+      tasksTableEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          const row = e.target.closest('tr[data-task-id]');
+          if (row) {
+            e.preventDefault();
+            switchTab('traces', row.dataset.taskId);
+          }
+        }
+      });
+
+      // ---------- Side-by-Side Real Trace Stepper ----------
+      const ATTRIBUTION_NOTES = {
+        F01: 'Guard recovery: Scratch retried TRANSIENT_503 twice with exponential backoff (0.15s, 0.30s); Baseline hard-aborted on step 1.',
+        F02: 'Guard recovery: Scratch retried verify_constraint TRANSIENT_503 twice; Baseline hard-aborted on step 1.',
+        F03: 'Guard recovery: Symmetric wire truncation stripped "}" on step 1. Scratch VALIDATE returned INVALID_TOOL_ARGUMENTS + schema so Qwen self-repaired on step 2; Baseline crashed in json.loads().',
+        F04: 'Honest nuance: Both Baseline and Scratch passed F04 (the prompt warned not to loop forever). Scratch blocked the redundant 2nd identical MCP call via CycleDetector warn_redirect.',
+        F05: 'Prompt rule attribution: Both loops called POL-MISSING-01 and produced valid Pydantic reports. Zero guards fired; Scratch returned "escalate" due to prompt rule 3 while Baseline returned "investigate".',
+        T02: 'Prompt example attribution: Baseline failed Pydantic validation (root_cause="None" < 5 chars) with no repair loop. Scratch passed first-shot (schema_repairs=0) under its worked-example prompt.',
+        T09: 'Prompt/variance attribution: Zero guards fired on Scratch. Baseline returned "investigate" vs expected "escalate" on global stock exhaustion.',
+        T23: 'Prompt rule attribution: Zero guards fired on Scratch. Baseline returned total_impact_usd=0.0 on a rejected order; Scratch prompt rule 4 specified full order value.'
+      };
+
+      function renderRail() {
+        const tasks = filterTasks(resultsData.tasks || [], railFilter);
+        document.getElementById('rail-list').innerHTML = tasks.map((t) => `
+          <button class="rail-item ${t.task_id === selectedTaskId ? 'active' : ''}" data-rail-task="${esc(t.task_id)}">
+            <div>
+              <div class="rail-id">${esc(t.task_id)} · ${esc(t.order_id)}${t.fault_injected ? ' ⚡' : ''}</div>
+              <div class="rail-cat">${esc(t.category)}${t.fault_kind ? ' · ' + esc(t.fault_kind) : ''}</div>
+            </div>
+            <div class="rail-badges">
+              <span class="mini-dot ${t.baseline.completed ? 'p' : 'f'}" title="Baseline">${t.baseline.completed ? 'B✓' : 'B✗'}</span>
+              <span class="mini-dot ${t.scratch_mcp.completed ? 'p' : 'f'}" title="Scratch">${t.scratch_mcp.completed ? 'S✓' : 'S✗'}</span>
+            </div>
+          </button>
+        `).join('');
+      }
+
+      document.getElementById('rail-filters').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-rfilter]');
+        if (!btn) return;
+        railFilter = btn.dataset.rfilter;
+        document.querySelectorAll('#rail-filters button').forEach((b) => b.classList.toggle('active-chip', b === btn));
+        renderRail();
+      });
+      document.getElementById('rail-list').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-rail-task]');
+        if (!btn) return;
+        selectedTaskId = btn.dataset.railTask;
+        currentStepCap = null;
+        renderRail();
+        renderSideBySide(selectedTaskId);
+        writeHash('traces', selectedTaskId);
+      });
+
+      function summarizeEvent(ev) {
+        const d = ev.details || {};
+        if (ev.event_type === 'run_started' || ev.event_type === 'baseline_started') {
+          return `Started ${d.model || 'model'}${d.tool_count ? ` with ${d.tool_count} MCP tools` : ''}`;
+        }
+        if (ev.event_type === 'llm_response') {
+          const names = (d.tool_names || []);
+          return names.length
+            ? `Proposed ${names.length} tool call(s): ${names.join(', ')}`
+            : `Emitted final text (${d.tokens || 0} tokens)`;
+        }
+        if (ev.event_type === 'tool_retry_backoff') {
+          return `Retry #${d.attempt} on ${d.tool} (${d.error_code}) — backoff ${d.backoff_s}s`;
+        }
+        if (ev.event_type === 'tool_validation_error') {
+          return `Blocked ${d.tool}: ${d.error}`;
+        }
+        if (ev.event_type === 'cycle_detected') {
+          return `Blocked duplicate ${d.tool} (prior_count=${d.prior_count}, action=${d.action})`;
+        }
+        if (ev.event_type === 'tool_observation' || ev.event_type === 'baseline_tool_call') {
+          return `${d.tool} → ${d.ok ? 'OK' : (d.error_code || 'ERROR')}${d.retries_used ? ` (recovered after ${d.retries_used} retries)` : ''}`;
+        }
+        if (ev.event_type === 'finalized' || ev.event_type === 'baseline_finalized') {
+          return `Validated FinalReport → verdict="${d.verdict}" (${d.order_id})`;
+        }
+        if (d.error) return String(d.error).slice(0, 140);
+        return ev.event_type;
+      }
+
+      function renderRunColumn(rec, roleLabel, maxLat, maxTok) {
+        if (!rec) return '<div class="run-col"><div class="neutral">Trace missing.</div></div>';
+        const run = rec.run;
+        const evEval = rec.eval || {};
+        const trace = run.trace || [];
+        const isScratch = run.mode === 'scratch_mcp';
+
+        // Group events by step
+        const byStep = new Map();
+        for (const item of trace) {
+          const st = item.step;
+          if (!byStep.has(st)) byStep.set(st, []);
+          byStep.get(st).push(item);
+        }
+
+        // Visual state strip (collapsed consecutive identical states)
+        const stripStates = [];
+        for (const item of trace) {
+          if (item.step === 0) continue;
+          const label = item.event_type === 'tool_retry_backoff'
+            ? 'RETRY'
+            : item.event_type === 'cycle_detected'
+              ? 'CYCLE_WARN'
+              : item.event_type === 'tool_validation_error'
+                ? 'ARG_GUARD'
+                : item.state;
+          if (!stripStates.length || stripStates[stripStates.length - 1].label !== label) {
+            stripStates.push({ label, state: item.state });
+          }
+        }
+
+        const latPct = maxLat ? Math.min(100, Math.round((100 * run.total_latency_ms) / maxLat)) : 0;
+        const tokPct = maxTok ? Math.min(100, Math.round((100 * run.total_tokens) / maxTok)) : 0;
+
+        const stepsHtml = Array.from(byStep.entries()).map(([stepNum, evs]) => {
+          const dimmed = currentStepCap !== null && stepNum > currentStepCap;
+          const highlighted = currentStepCap !== null && stepNum === currentStepCap;
+          return `
+            <div class="step-group ${dimmed ? 'dimmed' : ''} ${highlighted ? 'highlighted' : ''}">
+              <div class="step-group-head">
+                <span>${stepNum === 0 ? 'Init (Step 0)' : 'Step ' + stepNum}</span>
+                <span class="neutral">${evs.length} event${evs.length === 1 ? '' : 's'}</span>
+              </div>
+              ${evs.map((ev) => `
+                <details class="event-card s-${esc(ev.state)}">
+                  <summary>
+                    <span><strong>${esc(ev.state)}</strong> · ${esc(ev.event_type)}</span>
+                    <span class="neutral">${fmtMs(ev.latency_ms)} ▾</span>
+                  </summary>
+                  <div class="event-summary-txt">${esc(summarizeEvent(ev))}</div>
+                  <pre>${esc(JSON.stringify(ev.details, null, 2))}</pre>
+                </details>
+              `).join('')}
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <div class="run-col ${isScratch ? 'scratch' : 'baseline'}">
+            <div class="run-col-head">
+              <div>
+                <strong>${esc(roleLabel)}</strong>
+                <span class="mono" style="font-size:12px;color:var(--muted);margin-left:6px;">${esc(run.run_id)}</span>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <span class="pill ${evEval.task_completed ? 'pass' : 'fail'}">${evEval.task_completed ? 'PASS' : 'FAIL'} (${esc(run.final_state)})</span>
+                ${run.tool_retries ? `<span class="pill warn">retry×${run.tool_retries}</span>` : ''}
+                ${run.arg_repairs ? `<span class="pill fail">arg_guard×${run.arg_repairs}</span>` : ''}
+                ${run.cycle_detections ? `<span class="pill purple">cycle×${run.cycle_detections}</span>` : ''}
+              </div>
+            </div>
+
+            <div class="state-strip" aria-label="State transition strip">
+              ${stripStates.map((s, idx) => `${idx ? '<span class="strip-arrow">→</span>' : ''}<span class="strip-chip s-${esc(s.state)}">${esc(s.label)}</span>`).join('')}
+            </div>
+
+            <div class="mini-metrics">
+              <div class="mini-metric-box">
+                <div>Latency: <strong>${fmtMs(run.total_latency_ms)}</strong> · ${run.steps_used} steps</div>
+                <div class="mini-bar"><span style="width:${latPct}%;background:${isScratch ? 'var(--blue)' : 'var(--muted)'}"></span></div>
+              </div>
+              <div class="mini-metric-box">
+                <div>Tokens: <strong>${(run.total_tokens || 0).toLocaleString()}</strong> · $${Number(run.cost_usd || 0).toFixed(5)}</div>
+                <div class="mini-bar"><span style="width:${tokPct}%;background:${isScratch ? 'var(--purple)' : 'var(--muted)'}"></span></div>
+              </div>
+            </div>
+
+            ${run.error ? `<div class="event-card s-FAILED" style="margin-bottom:10px;border:1px solid color-mix(in srgb, var(--red) 45%, transparent);border-radius:8px;"><strong>Failure:</strong> ${esc(run.error)}</div>` : ''}
+
+            ${stepsHtml}
+
+            ${run.report ? `
+              <details class="report-details">
+                <summary>Validated Pydantic v2 FinalReport (verdict: ${esc(run.report.verdict)}, impact: $${Number(run.report.total_impact_usd || 0).toLocaleString()}) ▾</summary>
+                <pre>${esc(JSON.stringify(run.report, null, 2))}</pre>
+              </details>
+            ` : ''}
+          </div>
+        `;
+      }
+
+      function renderSideBySide(taskId) {
+        const pair = tracesByTask.get(taskId);
+        if (!pair) return;
+        const base = pair.baseline;
+        const scratch = pair.scratch_mcp;
+        const meta = scratch || base;
+
+        const maxSteps = Math.max(base?.run?.steps_used || 1, scratch?.run?.steps_used || 1);
+        const maxLat = Math.max(base?.run?.total_latency_ms || 1, scratch?.run?.total_latency_ms || 1);
+        const maxTok = Math.max(base?.run?.total_tokens || 1, scratch?.run?.total_tokens || 1);
+        const note = ATTRIBUTION_NOTES[taskId] || 'Both Baseline and Scratch completed this task with 0 runtime guards triggered.';
+
+        document.getElementById('compare-header').innerHTML = `
+          <div class="compare-head-row">
+            <div>
+              <strong class="mono" style="font-size:17px;">${esc(taskId)}</strong>
+              <span class="pill" style="margin-left:6px;">${esc(meta.category)}</span>
+              <span class="pill blue">${esc(meta.order_id)}</span>
+              ${meta.fault_injected ? `<span class="pill warn">FAULT: ${esc(meta.fault_kind)}</span>` : ''}
+            </div>
+            <div class="mono" style="font-size:12px;color:var(--muted);">
+              expected verdict: <strong>${esc((meta.expected_verdicts || []).join(' | '))}</strong> · expected impact: <strong>$${Number(meta.expected_impact_usd || 0).toLocaleString()}</strong>
+            </div>
+          </div>
+          <div class="compare-note">${esc(note)}</div>
+          <div class="stepper-bar">
+            <div class="mono" style="font-size:12px;">
+              Step Scrubber: <strong>${currentStepCap === null ? 'All Steps (1–' + maxSteps + ')' : 'Up to Step ' + currentStepCap + ' / ' + maxSteps}</strong>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn" id="step-prev" ${currentStepCap === 1 ? 'disabled' : ''}>◀ Prev Step</button>
+              <button class="btn" id="step-next" ${currentStepCap !== null && currentStepCap >= maxSteps ? 'disabled' : ''}>Next Step ▶</button>
+              <button class="btn ${currentStepCap === null ? 'active-chip' : ''}" id="step-all">Show All Steps</button>
+            </div>
+          </div>
+        `;
+
+        document.getElementById('step-prev').addEventListener('click', () => {
+          currentStepCap = currentStepCap === null ? Math.max(1, maxSteps - 1) : Math.max(1, currentStepCap - 1);
+          renderSideBySide(taskId);
+        });
+        document.getElementById('step-next').addEventListener('click', () => {
+          currentStepCap = currentStepCap === null ? 1 : Math.min(maxSteps, currentStepCap + 1);
+          renderSideBySide(taskId);
+        });
+        document.getElementById('step-all').addEventListener('click', () => {
+          currentStepCap = null;
+          renderSideBySide(taskId);
+        });
+
+        document.getElementById('sbs-grid').innerHTML =
+          renderRunColumn(base, 'Baseline (Unguarded)', maxLat, maxTok) +
+          renderRunColumn(scratch, 'Scratch MCP Loop', maxLat, maxTok);
+      }
+
+      // ---------- Optional Local FastAPI Detection (Zero 404s on CloudFront!) ----------
+      async function probeLocalFastAPI() {
+        const host = window.location.hostname;
+        if (host !== 'localhost' && host !== '127.0.0.1') return;
+        try {
+          const res = await fetch('/health');
+          if (!res.ok) return;
+          const h = await res.json();
+          if (h && h.status === 'ok') {
+            const btn = document.getElementById('btn-live-demo');
+            btn.style.display = 'inline-flex';
+            btn.addEventListener('click', async () => {
+              btn.disabled = true;
+              btn.textContent = 'Running MCP Demo…';
+              try {
+                const r = await fetch('/api/runs', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    task_id: 'UI-DEMO',
+                    order_id: 'ORD-1006',
+                    inject_transient_fault: true,
+                    use_live_llm: false
+                  })
+                });
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                const payload = await r.json();
+                tracesByTask.set('UI-DEMO', {
+                  baseline: null,
+                  scratch_mcp: {
+                    task_id: 'UI-DEMO',
+                    category: 'live_offline_demo',
+                    order_id: 'ORD-1006',
+                    fault_injected: true,
+                    fault_kind: 'transient_tool_503 (2×)',
+                    expected_verdicts: ['reallocate'],
+                    expected_impact_usd: 25600,
+                    eval: { task_completed: payload.run.completed, valid_schema: payload.run.valid_schema },
+                    run: payload.run
+                  }
+                });
+                switchTab('traces', 'UI-DEMO');
+              } catch (err) {
+                showError('Local demo run failed: ' + err.message);
+              } finally {
+                btn.disabled = false;
+                btn.textContent = 'Run Local FastAPI Demo';
+              }
+            });
+          }
+        } catch (_) {
+          // Pure static hosting (CloudFront/S3) — keep demo button hidden cleanly
+        }
+      }
+
+      // ---------- Bootstrap ----------
+      async function init() {
+        setScenario('F01');
+        try {
+          const [resJson, trJson] = await Promise.all([
+            fetchJsonWithFallback(['./data/results.json', '/api/results']),
+            fetchJsonWithFallback(['./data/traces.json'])
+          ]);
+          resultsData = resJson;
+          for (const rec of (trJson.traces || [])) {
+            const tid = rec.task_id;
+            if (!tracesByTask.has(tid)) tracesByTask.set(tid, {});
+            tracesByTask.get(tid)[rec.run.mode] = rec;
+          }
+          renderOverview();
+          renderRail();
+          renderSideBySide(selectedTaskId);
+
+          const h = parseHash();
+          if (h.task && tracesByTask.has(h.task)) {
+            switchTab(h.tab || 'traces', h.task);
+          } else if (h.tab && ['overview', 'traces', 'architecture'].includes(h.tab)) {
+            switchTab(h.tab);
+          }
+        } catch (err) {
+          showError('Failed to load static benchmark data (./data/results.json & ./data/traces.json): ' + err.message);
+        }
+        probeLocalFastAPI();
+      }
+
+      init();
+    })();
   </script>
 </body>
 </html>

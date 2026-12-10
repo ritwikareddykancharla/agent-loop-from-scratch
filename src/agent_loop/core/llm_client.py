@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import random
 import time
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any, Protocol
 
 import httpx
@@ -112,18 +115,21 @@ class HFRouterClient:
 
             last_status = resp.status_code
             if resp.status_code == 200:
-                data = resp.json()
-                elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                return self._parse_response(data, latency_ms=elapsed_ms, retries=retries)
+                try:
+                    data = resp.json()
+                    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                    return self._parse_response(data, latency_ms=elapsed_ms, retries=retries)
+                except (json.JSONDecodeError, ValueError, KeyError, IndexError, TypeError) as exc:
+                    raise LLMProviderError(
+                        f"Malformed 200 JSON payload from provider: {exc}",
+                        status_code=200,
+                        retries=retries,
+                    ) from exc
 
             last_error = f"HTTP {resp.status_code}: {resp.text[:300]}"
             if resp.status_code in RETRYABLE_STATUS_CODES and attempt < self.max_retries:
                 retries += 1
-                retry_after = resp.headers.get("retry-after")
-                if retry_after and retry_after.replace(".", "", 1).isdigit():
-                    delay = min(self.max_delay_s, float(retry_after))
-                else:
-                    delay = min(self.max_delay_s, self.base_delay_s * (2**attempt)) + random.uniform(0.0, 0.25)
+                delay = self._retry_delay(resp.headers.get("retry-after"), attempt)
                 await asyncio.sleep(delay)
                 continue
 
@@ -131,9 +137,28 @@ class HFRouterClient:
 
         raise LLMProviderError(last_error, status_code=last_status, retries=retries)
 
+    def _retry_delay(self, retry_after: str | None, attempt: int) -> float:
+        if retry_after:
+            stripped = retry_after.strip()
+            if stripped.replace(".", "", 1).isdigit():
+                return max(0.0, min(self.max_delay_s, float(stripped)))
+            try:
+                dt = parsedate_to_datetime(stripped)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
+                delta = (dt - datetime.now(UTC)).total_seconds()
+                if delta >= 0:
+                    return min(self.max_delay_s, delta)
+            except (TypeError, ValueError, OverflowError):
+                pass
+        return min(self.max_delay_s, self.base_delay_s * (2**attempt)) + random.uniform(0.0, 0.25)
+
     @staticmethod
     def _parse_response(data: dict[str, Any], *, latency_ms: float, retries: int) -> LLMResponse:
-        choice = data["choices"][0]
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise ValueError("Provider response missing non-empty 'choices' array.")
+        choice = choices[0]
         msg = choice.get("message") or {}
         raw_tcs = msg.get("tool_calls") or []
         tool_calls: list[ToolCallRequest] = []

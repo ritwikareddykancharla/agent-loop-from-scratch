@@ -28,7 +28,9 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 RESULTS_PATH = REPO_ROOT / "bench" / "results" / "results.json"
 TRACES_PATH = REPO_ROOT / "bench" / "results" / "live_traces.jsonl"
 ARCH_SVG_PATH = REPO_ROOT / "doc" / "architecture.svg"
-UI_INDEX_PATH = REPO_ROOT / "ui" / "index.html"
+UI_DIR = REPO_ROOT / "ui"
+UI_INDEX_PATH = UI_DIR / "index.html"
+UI_DATA_DIR = UI_DIR / "data"
 
 
 class RunRequest(BaseModel):
@@ -140,10 +142,22 @@ def create_app() -> FastAPI:
         raise HTTPException(status_code=404, detail=f"Trace '{run_id}' not found.")
 
     @app.get("/api/architecture.svg")
+    @app.get("/architecture.svg")
     async def get_architecture_svg() -> FileResponse:
-        if not ARCH_SVG_PATH.exists():
-            raise HTTPException(status_code=404, detail="doc/architecture.svg not found.")
-        return FileResponse(ARCH_SVG_PATH, media_type="image/svg+xml")
+        ui_svg = UI_DIR / "architecture.svg"
+        svg_path = ui_svg if ui_svg.exists() else ARCH_SVG_PATH
+        if not svg_path.exists():
+            raise HTTPException(status_code=404, detail="architecture.svg not found.")
+        return FileResponse(svg_path, media_type="image/svg+xml")
+
+    @app.get("/data/{filename}")
+    async def get_static_data(filename: str) -> FileResponse:
+        if filename not in {"results.json", "traces.json"}:
+            raise HTTPException(status_code=404, detail=f"Unknown data artifact '{filename}'.")
+        data_path = UI_DATA_DIR / filename
+        if not data_path.exists():
+            raise HTTPException(status_code=404, detail=f"Static artifact '{filename}' not built yet.")
+        return FileResponse(data_path, media_type="application/json")
 
     @app.post("/api/runs")
     async def execute_run(req: RunRequest) -> dict[str, Any]:

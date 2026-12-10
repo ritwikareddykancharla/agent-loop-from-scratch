@@ -29,23 +29,31 @@ class CycleDetector:
     warn_after: int = 1
     halt_after: int = 2
     _counts: dict[str, int] = field(default_factory=dict)
-    _history: list[str] = field(default_factory=list)
 
     @staticmethod
     def fingerprint(tool_name: str, arguments: dict[str, Any]) -> str:
         canonical = json.dumps({"tool": tool_name, "args": arguments}, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
-    def check_and_record(self, tool_name: str, arguments: dict[str, Any]) -> CycleDecision:
+    def check(self, tool_name: str, arguments: dict[str, Any]) -> CycleDecision:
+        """Evaluate whether a proposed call repeats a previously recorded call without mutating counts."""
         fp = self.fingerprint(tool_name, arguments)
         prior = self._counts.get(fp, 0)
-        self._counts[fp] = prior + 1
-        self._history.append(fp)
         if prior >= self.halt_after:
             return CycleDecision(fingerprint=fp, prior_count=prior, action="halt")
         if prior >= self.warn_after:
             return CycleDecision(fingerprint=fp, prior_count=prior, action="warn_redirect")
         return CycleDecision(fingerprint=fp, prior_count=prior, action="allow")
+
+    def record(self, tool_name: str, arguments: dict[str, Any]) -> None:
+        """Record an executed call fingerprint (call after non-transient completion to avoid retry collision)."""
+        fp = self.fingerprint(tool_name, arguments)
+        self._counts[fp] = self._counts.get(fp, 0) + 1
+
+    def check_and_record(self, tool_name: str, arguments: dict[str, Any]) -> CycleDecision:
+        decision = self.check(tool_name, arguments)
+        self.record(tool_name, arguments)
+        return decision
 
 
 def _coerce_value(value: Any, prop_schema: dict[str, Any]) -> tuple[Any, bool]:

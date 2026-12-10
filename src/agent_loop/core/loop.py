@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from agent_loop.core.guards import CycleDetector, validate_final_report, validate_tool_arguments
@@ -58,6 +59,9 @@ class LoopConfig:
     max_steps: int = 10
     max_tool_retries: int = 2
     tool_retry_base_delay_s: float = 0.15
+    tool_retry_max_delay_s: float = 2.0
+    retry_mutating_tools: bool = False
+    mutating_tools: frozenset[str] = field(default_factory=lambda: frozenset({"submit_structured_report"}))
     max_schema_repairs: int = 2
     cycle_warn_after: int = 1
     cycle_halt_after: int = 2
@@ -126,14 +130,14 @@ class ScratchAgentLoop:
         while steps_used < self.config.max_steps:
             steps_used += 1
             state = LoopState.PLAN
-            active_tools = None if force_finalize else tools
+            active_tools = tools
             active_tool_choice = "none" if force_finalize else "auto"
 
             try:
                 llm_resp = await self.provider.complete(
                     messages=messages,
                     tools=active_tools,
-                    tool_choice=active_tool_choice if active_tools else None,
+                    tool_choice=active_tool_choice,
                     temperature=self.config.temperature,
                     max_tokens=self.config.max_tokens,
                 )
@@ -175,7 +179,7 @@ class ScratchAgentLoop:
             if llm_resp.tool_calls and not force_finalize:
                 messages.append(self._assistant_tool_message(llm_resp))
 
-                for tc in llm_resp.tool_calls:
+                for idx, tc in enumerate(llm_resp.tool_calls):
                     # 1. VALIDATE tool name & arguments against MCP JSON schema
                     state = LoopState.VALIDATE
                     descriptor = self.mcp_bridge.tools.get(tc.name)
@@ -200,15 +204,6 @@ class ScratchAgentLoop:
                     parsed_args, val_err, was_coerced = validate_tool_arguments(
                         tc.raw_arguments, descriptor.input_schema
                     )
-                    if was_coerced:
-                        arg_repairs += 1
-                        ledger.record(
-                            step=steps_used,
-                            state=LoopState.VALIDATE,
-                            event_type="tool_args_coerced",
-                            details={"tool": tc.name, "coerced_args": parsed_args},
-                        )
-
                     if val_err or parsed_args is None:
                         arg_repairs += 1
                         obs = json.dumps(
@@ -229,9 +224,19 @@ class ScratchAgentLoop:
                         messages.append({"role": "tool", "tool_call_id": tc.call_id, "content": obs})
                         continue
 
+                    if was_coerced:
+                        arg_repairs += 1
+                        ledger.record(
+                            step=steps_used,
+                            state=LoopState.VALIDATE,
+                            event_type="tool_args_coerced",
+                            details={"tool": tc.name, "coerced_args": parsed_args},
+                        )
+
                     # 2. Loop-cycle detection before dispatching MCP call
-                    cycle = cycle_detector.check_and_record(tc.name, parsed_args)
+                    cycle = cycle_detector.check(tc.name, parsed_args)
                     if cycle.action == "warn_redirect":
+                        cycle_detector.record(tc.name, parsed_args)
                         cycle_detections += 1
                         obs = json.dumps(
                             {
@@ -261,6 +266,7 @@ class ScratchAgentLoop:
                         continue
 
                     if cycle.action == "halt":
+                        cycle_detector.record(tc.name, parsed_args)
                         cycle_detections += 1
                         force_finalize = True
                         obs = json.dumps(
@@ -277,7 +283,7 @@ class ScratchAgentLoop:
                         )
                         ledger.record(
                             step=steps_used,
-                            state=LoopState.HALTED,
+                            state=LoopState.VALIDATE,
                             event_type="cycle_halted",
                             details={
                                 "tool": tc.name,
@@ -286,7 +292,22 @@ class ScratchAgentLoop:
                             },
                         )
                         messages.append({"role": "tool", "tool_call_id": tc.call_id, "content": obs})
-                        continue
+                        # Stop dispatching remaining calls in this batch while preserving tool_call_id pairing
+                        for skipped_tc in llm_resp.tool_calls[idx + 1 :]:
+                            messages.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": skipped_tc.call_id,
+                                    "content": json.dumps(
+                                        {
+                                            "error": True,
+                                            "error_code": "CYCLE_HALTED_SKIPPED",
+                                            "message": "Skipped because loop entered hard cycle halt.",
+                                        }
+                                    ),
+                                }
+                            )
+                        break
 
                     # 3. TOOL_CALL over real MCP boundary with bounded exponential backoff retry
                     state = LoopState.TOOL_CALL
@@ -298,6 +319,11 @@ class ScratchAgentLoop:
                     )
                     tool_calls += 1
                     tool_retries += retries_used
+
+                    # Record fingerprint only for non-transient outcomes so retry exhaustion
+                    # does not falsely trigger cycle warnings on a legitimate retry.
+                    if mcp_res.ok or not mcp_res.is_retryable:
+                        cycle_detector.record(tc.name, parsed_args)
 
                     # 4. OBSERVE tool output into deterministic transcript
                     state = LoopState.OBSERVE
@@ -381,8 +407,8 @@ class ScratchAgentLoop:
                 try:
                     repair_resp = await self.provider.complete(
                         messages=messages,
-                        tools=None,
-                        tool_choice=None,
+                        tools=tools,
+                        tool_choice="none",
                         temperature=0.0,
                         max_tokens=self.config.max_tokens,
                     )
@@ -390,6 +416,12 @@ class ScratchAgentLoop:
                     llm_retries += exc.retries
                     error_msg = str(exc)
                     state = LoopState.FAILED
+                    ledger.record(
+                        step=steps_used,
+                        state=LoopState.FAILED,
+                        event_type="repair_llm_error",
+                        details={"attempt": repair_attempt, "error": error_msg, "retries": exc.retries},
+                    )
                     break
 
                 llm_calls += 1
@@ -418,6 +450,13 @@ class ScratchAgentLoop:
                         },
                     )
                     break
+                ledger.record(
+                    step=steps_used,
+                    state=LoopState.REPAIR,
+                    event_type="schema_repair_failed",
+                    latency_ms=repair_resp.latency_ms,
+                    details={"attempt": repair_attempt, "validation_error": schema_err},
+                )
 
             if repaired or state == LoopState.FAILED:
                 break
@@ -479,12 +518,15 @@ class ScratchAgentLoop:
         ledger: TranscriptLedger,
     ) -> tuple[Any, int]:
         retries_used = 0
-        for attempt in range(self.config.max_tool_retries + 1):
+        allow_retry = self.config.retry_mutating_tools or (tool_name not in self.config.mutating_tools)
+        max_attempts = (self.config.max_tool_retries + 1) if allow_retry else 1
+        for attempt in range(max_attempts):
             res = await self.mcp_bridge.call_tool(tool_name, arguments)
-            if res.ok or not res.is_retryable or attempt >= self.config.max_tool_retries:
+            if res.ok or not res.is_retryable or attempt >= max_attempts - 1:
                 return res, retries_used
             retries_used += 1
-            delay = self.config.tool_retry_base_delay_s * (2**attempt)
+            base_delay = min(self.config.tool_retry_max_delay_s, self.config.tool_retry_base_delay_s * (2**attempt))
+            delay = base_delay * random.uniform(0.85, 1.15)
             ledger.record(
                 step=step,
                 state=LoopState.TOOL_CALL,

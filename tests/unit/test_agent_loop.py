@@ -188,3 +188,153 @@ async def test_scratch_loop_respects_hard_max_steps() -> None:
     # Step 1: tool call, Step 2: tool call -> triggers force_finalize, Step 3: tool_choice=none -> fails or finalizes
     assert res.steps_used <= 3
     assert res.final_state in (LoopState.FINALIZE, LoopState.HALTED, LoopState.FAILED)
+    # Verify tool_choice="none" was actually sent with tools present on force_finalize turn
+    assert provider.calls[-1]["tool_choice"] == "none"
+    assert provider.calls[-1]["tools"] is not None
+
+
+@pytest.mark.asyncio
+async def test_retry_exhaustion_does_not_trigger_cycle_detector() -> None:
+    # First 3 calls fail with TRANSIENT_503: step 1 exhausts 1 retry (2 failures),
+    # step 2 retries again (1 retry succeeds on 4th total call) -> must NOT trigger cycle_detected.
+    injector = FaultInjector(
+        rules=[FaultRule(tool_name="get_record_detail", fault_type="transient_error", fail_first_n=3)]
+    )
+    server, _, _ = create_ops_mcp_server(fault_injector=injector)
+    call = ToolCallRequest("c1", "get_record_detail", '{"entity": "orders", "record_id": "ORD-1001"}')
+    provider = ScriptedLLMProvider(
+        turns=[
+            _resp(tool_calls=[call]),
+            _resp(tool_calls=[ToolCallRequest("c2", "get_record_detail", '{"entity": "orders", "record_id": "ORD-1001"}')]),
+            _resp(content=_valid_report_json()),
+        ]
+    )
+
+    async with MCPToolBridge(server=server) as bridge:
+        loop = ScratchAgentLoop(
+            provider,
+            bridge,
+            LoopConfig(max_steps=6, max_tool_retries=1, tool_retry_base_delay_s=0.001),
+        )
+        res = await loop.run("T-RETRY-NOCYCLE", "Investigate ORD-1001")
+
+    assert res.completed is True
+    assert res.cycle_detections == 0
+    assert res.tool_retries == 2
+
+
+@pytest.mark.asyncio
+async def test_cycle_halt_breaks_remaining_calls_in_batch() -> None:
+    injector = FaultInjector(rules=[FaultRule(tool_name="search_records", fault_type="loop_trap")])
+    server, _, _ = create_ops_mcp_server(fault_injector=injector)
+    same = ToolCallRequest("c_loop", "search_records", '{"entity": "orders", "query": "ORD-1006"}')
+    trailing = ToolCallRequest("c_trailing", "get_record_detail", '{"entity": "orders", "record_id": "ORD-1006"}')
+    provider = ScriptedLLMProvider(
+        turns=[
+            _resp(tool_calls=[same]),
+            _resp(tool_calls=[same]),  # warn_redirect
+            _resp(tool_calls=[same, trailing]),  # halt must skip trailing!
+            _resp(content=_valid_report_json(order_id="ORD-1006", verdict="escalate", impact=25600.0)),
+        ]
+    )
+
+    async with MCPToolBridge(server=server) as bridge:
+        loop = ScratchAgentLoop(provider, bridge, LoopConfig(max_steps=8, cycle_warn_after=1, cycle_halt_after=2))
+        res = await loop.run("T-BATCH-HALT", "Check ORD-1006")
+
+    assert res.completed is True
+    assert res.tool_calls == 1  # only step 1 actually hit MCP; trailing was skipped
+    assert provider.calls[-1]["tool_choice"] == "none"
+    assert not any(
+        ev["event_type"] == "tool_observation" and ev["details"].get("tool") == "get_record_detail"
+        for ev in res.trace
+    )
+
+
+@pytest.mark.asyncio
+async def test_mutating_tool_not_blindly_retried_by_default() -> None:
+    injector = FaultInjector(
+        rules=[FaultRule(tool_name="submit_structured_report", fault_type="transient_error", fail_first_n=2)]
+    )
+    server, _, _ = create_ops_mcp_server(fault_injector=injector)
+    args = json.dumps(
+        {
+            "task_id": "T-MUT",
+            "order_id": "ORD-1001",
+            "verdict": "reject",
+            "confidence": 0.9,
+            "recommended_action": "Reject order.",
+            "evidence_ids": ["ORD-1001"],
+            "total_impact_usd": 6400.0,
+        }
+    )
+    provider = ScriptedLLMProvider(
+        turns=[
+            _resp(tool_calls=[ToolCallRequest("c1", "submit_structured_report", args)]),
+            _resp(content=_valid_report_json()),
+        ]
+    )
+
+    async with MCPToolBridge(server=server) as bridge:
+        loop = ScratchAgentLoop(
+            provider,
+            bridge,
+            LoopConfig(max_steps=6, max_tool_retries=2, tool_retry_base_delay_s=0.001, retry_mutating_tools=False),
+        )
+        res = await loop.run("T-MUT", "Submit report")
+
+    assert res.completed is True
+    assert res.tool_retries == 0
+    assert len(injector.triggered_events) == 1
+
+
+@pytest.mark.asyncio
+async def test_repair_turn_failures_and_errors_are_ledgered() -> None:
+    server, _, _ = create_ops_mcp_server()
+    provider = ScriptedLLMProvider(
+        turns=[
+            _resp(content="not valid json"),
+            _resp(content="still not valid json"),
+            _resp(content=_valid_report_json()),
+        ]
+    )
+    async with MCPToolBridge(server=server) as bridge:
+        loop = ScratchAgentLoop(provider, bridge, LoopConfig(max_steps=4, max_schema_repairs=2))
+        res = await loop.run("T-REP-LEDGER", "Investigate ORD-1001")
+
+    assert res.completed is True
+    assert res.schema_repairs == 2
+    assert any(ev["event_type"] == "schema_repair_failed" for ev in res.trace)
+
+    # Also verify repair_llm_error is recorded when provider raises during REPAIR
+    provider_err = ScriptedLLMProvider(turns=[_resp(content="not valid json")])  # runs out of turns on repair -> LLMProviderError
+    async with MCPToolBridge(server=server) as bridge:
+        loop = ScratchAgentLoop(provider_err, bridge, LoopConfig(max_steps=4, max_schema_repairs=1))
+        res_err = await loop.run("T-REP-ERR", "Investigate ORD-1001")
+
+    assert res_err.final_state == LoopState.FAILED
+    assert any(ev["event_type"] == "repair_llm_error" for ev in res_err.trace)
+
+
+@pytest.mark.asyncio
+async def test_mcp_bridge_timeout_and_protocol_error_classification() -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    server, _, _ = create_ops_mcp_server()
+    async with MCPToolBridge(server=server, tool_timeout_s=0.02) as bridge:
+        async def slow_call(*args: object, **kwargs: object) -> object:
+            await asyncio.sleep(0.2)
+            return None
+
+        bridge._session.call_tool = slow_call  # type: ignore[union-attr,method-assign]
+        timeout_res = await bridge.call_tool("get_record_detail", {"entity": "orders", "record_id": "ORD-1001"})
+        assert timeout_res.ok is False
+        assert timeout_res.error_code == "MCP_TOOL_TIMEOUT"
+        assert timeout_res.is_retryable is True
+
+        bridge._session.call_tool = AsyncMock(side_effect=ValueError("invalid rpc payload"))  # type: ignore[union-attr,method-assign]
+        proto_res = await bridge.call_tool("get_record_detail", {"entity": "orders", "record_id": "ORD-1001"})
+        assert proto_res.ok is False
+        assert proto_res.error_code == "MCP_PROTOCOL_ERROR"
+        assert proto_res.is_retryable is False
